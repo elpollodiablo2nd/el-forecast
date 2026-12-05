@@ -31,12 +31,13 @@ All prices are shown in **kr/kWh** — the source data is DKK/MWh, divided by 10
    Day-ahead prices for tomorrow are published
    **once a day (~13:00 CET)**, and tomorrow usually tracks today: the chart always shows the
    **baseline** (tomorrow ≈ today — each forecast hour repeats the actual price 24h earlier). The HUD shows the cheapest hour and the EV window.
-2. Press **RUN TIMESTRAL** — in the Android app (`elspot-dk2-android/app-debug.apk`) the
-   ONNX-exported Timestral runs **on-device** (no API key): pick the checkpoint (5M bundled, 28M
-   downloaded once in 4 parts) and the **horizon** (24–168h, up to 7 days — beyond 24h there is no published
-   day-ahead price to check against and the q10–q90 band widens). In a plain browser the button
-   explains that on-device ONNX needs the app. The server-side `dk2-elspot-forecast` workflow
-   (`elspot-dk2-workflows/`) is still available via the Mistral API for anyone who wants it.
+2. Change any setting — zone, checkpoint, **horizon** (24–168h, up to 7 days — beyond 24h there is no published
+   day-ahead price to check against and the q10–q90 band widens): in the Android app
+   (`elspot-dk2-android/app-debug.apk`) the ONNX-exported Timestral then runs **on-device automatically**
+   (no API key; also at launch once prices load — 5M bundled, 28M downloaded once in 4 parts).
+   In a plain browser a hint explains that on-device ONNX needs the app. The server-side
+   `dk2-elspot-forecast` workflow (`elspot-dk2-workflows/`) is still available via the Mistral API
+   for anyone who wants it.
 3. The chart shows **from the current hour only**: published day-ahead prices ahead of now (green),
    then the **Timestral median** (orange dashes) with its **q10–q90 band** (red) over the full
    horizon. The x-axis is adaptive — two-line labels with date **and** time of day (DK), with the
@@ -53,8 +54,10 @@ All prices are shown in **kr/kWh** — the source data is DKK/MWh, divided by 10
    25% VAT: all-in = (spot + fees) × 1.25. Untick for spot only. Tariffs are fetched live with
    retry, cached in `localStorage`, with built-in 2026 defaults as fallback.
 
-No retraining is involved: Timestral is zero-shot — the price history is the inference context
-(up to 32K steps), with hour-of-day/weekday passed as known-future covariates.
+The 5M checkpoint and the server workflow run Timestral **zero-shot** — the price history is the inference context
+(up to 32K steps), with covariates as known-future inputs. The app's default **28M on-device model is fine-tuned**
+("ft1k", served as the 4 parts in `../elspot-dk2-android/models/`, cache key `28M.h168.ft1k.onnx`) — same ONNX
+graph as the zero-shot export, only the weights differ; see "Fine-tuning" below for data, regime and numbers.
 
 ### Covariates, full-year backtest & error localization (DK2, Timestral-28M)
 
@@ -119,7 +122,7 @@ over 768+168 (de_* = N-Germany weather at 3 points near the DK border; de_windpw
 wind100); output `quantiles` float32 (1,1,168,21)
 levels 0.01…0.99 (median idx 10, q10 idx 2, q90 idx 18); **no clamp at 0**. 5M bundled in the APK
 (`www/assets/timestral-5m.onnx`); 28M served as 4 byte-parts on Pages (`models/timestral-28m.part0..3`,
-concatenated then cached in CacheStorage under key `…28M.h168.onnx`). Export:
+concatenated then cached in CacheStorage under key `…28M.h168.ft1k.onnx` — the 28M parts are the **fine-tuned** model (see the fine-tuning section below; key bumped from `28M.h168.onnx` so devices re-download). Export:
 `elspot-dk2-android/export_onnx.py --size 28M --quant fp32` — wrapper vs public API (`clip_nonnegative=False`)
 max diff 0.0, ONNX vs torch ≤ 3.1e-3, `test/ort-wasm-test.js <size> fp32` PASS.
 
@@ -139,6 +142,7 @@ origin, since that is all that is published).
 | **elspot shipped (13 rows + ridge fill, ONNX v4)** | **6.31** | **15.95** | **27.65** | **24.41** | **26.12** | **28.26** | **26.87** |
 | elforbrug.nu (Spotprisprognose, 90-day repo backtest) | 18.7 | 25.0 | 25.0 | 24.4 | 25.4 | 24.5 | n/a (~130 h forecast) |
 | elpriser.dk (published 30 d, DK2 nmae) | 15.1* | 16.4 | 16.7 | 18.8 | 21.8 | 21.1 | 22.5 |
+| elspot **ft1k** (fine-tuned 28M parts, *different, spike-heavy window*: 35 origins 2026-06-14→12-01; raw v4 on the same origins: 33.97/32.01/32.52/32.88/32.06/37.52/34.52, naive 31.35…26.14) | 23.31 | 23.62 | 23.75 | 24.68 | 26.04 | 28.92 | 25.80 |
 
 \* elpriser.dk's day-1 is scored **pre-auction** (harder); ours uses the published DE/SE3 day-ahead. Windows differ
 (ours: 35 origins over 7 months; elforbrug.nu: 90 published forecasts over 90 days; elpriser.dk: their own published
@@ -166,6 +170,12 @@ beat elforbrug.nu from day 4 on; elpriser.dk's ECMWF pipeline remains strongest 
 - Weather correlation study (7 months hourly, 6 DK + 3 DE Open-Meteo points, n=5017): corr with DK2 level — solar −0.50,
   wind10 −0.43, temp −0.43, wind100 −0.36, pressure +0.25; DE +0.97, SE3 +0.75; corr(ΔDE, ΔDK2) = +0.94. R² of
   calendar+DE+SE3 = 0.957 → + all weather 0.975. Weather matters mostly **via DE prices**.
+- On-device calibration backtest (35 origins, 7 months, H=168, app-faithful simulation of `elspot_preds`):
+  conformal k alone lifts q10–q90 coverage from 24–32% to 62–85% at day 3–7 (and 84→88% day 1) — clearly worth it.
+  The per-bucket level bias, however, is noise at 48h+ (estimates swing ±100–450 DKK/MWh, sign flips per origin) and
+  **overcorrects**: MAE day1 6.35→6.87%, day4 24.33→22.43% (helped), day6 28.11→**36.70%** (harmed). Conclusion shipped:
+  level-bias correction applies to the day-1 bucket only; conformal k to all buckets.
+
 - Information floor: best *linear* model on calendar+DE/SE3 alone = **6.8%** MAE (R² 0.970), + DK weather 5.9% (R² 0.985) —
   our day-1 6.3% is at that floor. A walk-forward linear ridge with the same covariates + lags only reaches day1 13.8%:
   zero-shot Timestral beats a trained linear model ~2×.
@@ -178,17 +188,28 @@ with wind +8 m/s; 36/year) are tracked about as well as average while neighbours
 negative-price hours had wind10m > 15 m/s; the v4 export is not clamped at 0, so they are forecastable. Weather gaps:
 0 of 936 input hours.
 
-### Fine-tuning assessment (not done — deliberately)
+### Fine-tuning (done — shipped as the 28M parts, cache key `28M.h168.ft1k.onnx`)
 
-The official package is inference-only; training means a horizon-weighted pinball loss over the 21 quantiles via
-`forecast.__wrapped__` (community tooling: `timestral-tune`, `timestral-ft`, `RINNECODER/timestral-research`); weights are
-Modified MIT ($20 M revenue cap) — fine for personal use. Community fine-tune results are marginal (Kalshi BTC validation
-pinball .2756→.2744; 12 stock-return comparisons with 95% CIs spanning zero). Data would be plentiful (Energinet hourly
-since 2019 ≈ 60 k samples + Open-Meteo archive; non-stationarity argues for recent years — Timestral's per-block asinh
-normalization handles level, and our on-device bias correction already covers drift). Expected gain is small: day 1–2 we are
-at the information floor, and the day 3–7 gap is missing *inputs* (unpublished neighbours, weather-forecast uncertainty),
-not weights. LoRA r8 on the 28M needs a GPU (~50 min on a T4; this sandbox has none). Conclusion: the cheap wins shipped
-first (ridge fill, no-clamp, DE-weather rows); fine-tuning is an optional experiment on top, e.g. jointly on DK1+DK2+DE+SE3.
+The shipped 28M ONNX is **not the raw HF checkpoint anymore**: it is `mistralai/Timestral-28M` fine-tuned 1000 steps
+(AdamW lr 1e-5, batch 4 origins, horizon 48 h, pinball loss over the 21 quantiles, grad clip 1.0) on a trailing **3.4-year**
+walk-forward set (origins every 2 days, 2023-08→2025-12, 440 origins; prices DK2/DE-LU/SE3 from the keyless
+energy-charts API 2023-07→now, EUR→DKK at the median overlap FX 7.6002; Open-Meteo archive weather at the 4 app points).
+Selection was strict train/val/test: train ≤ 2025-12-31; **val** = 65 origins in Jan–Aug 2026 (weekly + Feb/Jun spike
+windows) chose 1000 steps over 300/2000 and 3.4 y over 1 y/2 y of data (monotonic); **test** = 35 origins ≥ 2026-09-08,
+evaluated once with the val-selected config. Strict test: spike-hour capture 30.8% → 42.7%, MAE 626 → 399 DKK/MWh
+(zero-shot vs fine-tuned). App walk-forward backtest (35 origins every 5 days 2026-06-14→2026-12-01, app-faithful
+`Core.buildOnnxInputs`, 5,710 h, pooled MAE% per day-ahead): fine-tuned beats the raw model on all 7 days
+(33.65% → 25.17% overall; day 1 33.97 → 23.31) and beats naive lag-24 on all 7 days; spike capture 37.6% → 46.6%
+(Dec 3: 32.2% → 40.0%). Export kept the exact v4 contract (same wrapper/patches as `export_onnx.py`, 13 rows, H=168,
+no clamp, 113,709,640 bytes); ONNX-vs-torch rel diff 2.3e-6 and `test/ort-wasm-test.js 28m fp32` PASS against the
+regenerated `test/reference-28m.json`. The graph is unchanged, only the weights — re-split into the same 4×28,427,410-byte
+parts; bump the cache key on every weight change. Refresh recipe: re-pull prices/weather, rebuild origins, fine-tune on
+the trailing 3.4 y, export, re-split, bump key. Ablated and **rejected**: a 14th REMIT/UMM/EDF outage-MW covariate row
+(zero-shot and after fine-tuning it adds ≤0.25 pp vs an all-NaN control on every spike day — Timestral ignores it).
+
+Earlier assessment (kept for context): the official package is inference-only; training means a pinball loss over the 21
+quantiles (community tooling: `timestral-tune`, `timestral-ft`, `RINNECODER/timestral-research`); weights are Modified MIT
+($20 M revenue cap) — fine for personal use.
 
 ## How it works
 
@@ -200,15 +221,34 @@ first (ridge fill, no-clamp, DE-weather rows); fine-tuning is an optional experi
   TREFOR El-net GLN `5790000392261` (Jutland) provides it for DK1. Records carry `ValidFrom`/`ValidTo` validity windows
   and `Price1..Price24` = local Danish hours 00–01 … 23–24 (flat charges set `Price1` only).
 - **Model**: the managed workflow deployment `dk2-elspot-forecast` (source: `elspot-dk2-workflows/` in
-  this repo) runs `TimestralForecaster.from_pretrained("mistralai/Timestral-<size>")` (open weights,
-  Modified MIT, CPU-only) on the hourly DKK/MWh series and forecasts `horizon_hours` steps ahead
-  (24/48/72 from the UI). Hour-of-day and
-  weekday are passed as categorical known-future covariates, and the **weather forecast** (wind speed,
-  temperature, solar radiation from [Open-Meteo](https://open-meteo.com/), keyless, for Zealand) as
-  numeric known-future covariates over context + horizon — weather drives both generation and prices
-  (`use_weather=false` disables it). The page also shows a next-24h weather line under the chart.
+  this repo) runs `TimestralForecaster.from_pretrained("mistralai/Timestral-<size>")` zero-shot (open weights,
+  Modified MIT, CPU-only) on the hourly DKK/MWh series. In the **Android app** the ONNX graph runs on-device
+  (5M bundled; 28M = fine-tuned "ft1k" parts downloaded once, cache key `28M.h168.ft1k.onnx`), context T=768,
+  horizon H=168 (UI slices 24–168h), 13 covariate rows (see "ONNX contract v4"); hour-of-day/weekday are
+  target-encoded outside the graph by `buildOnnxInputs`/`targetEncode`, weather (Open-Meteo, keyless) and
+  DE/SE3 day-ahead (published ≤ ~+36h, ridge-filled beyond) are numeric known-future covariates over
+  context + horizon. The page also shows a next-24h weather line under the chart.
 - **Baseline**: "tomorrow = today, same hour" (lag-1), scored against Timestral on a 7-day
   rolling-origin backtest — reported as MAE stats in both the workflow result and the HUD.
+- **On-device caching**: weather (`elspot_wx_<zone>`) and the last Timestral run
+  (`elspot_run_<zone>`, forecast + model/horizon) plus the past-median store (`elspot_preds_<zone>`,
+  per zone so DK1/DK2 calibration never mixes; legacy global store migrated on first read)
+  persist in `localStorage`. On reopen the cached run and dots render immediately (chart badge
+  `CACHED <time>`), then the auto-run refreshes under an `UPDATING…` badge. Weather is only
+  refetched when the cache is >1h old or no longer covers the ONNX window (768h ctx + 168h) —
+  changing the horizon/model never refetches it by itself; a fetch failure falls back to the
+  stale cache if it still covers the window. A horizon/model change during an in-flight run is
+  queued (`pendingRun`) and applied when the run finishes — the chart badge shows `UPDATING…`
+  immediately instead of the change being swallowed; the now-origin verification run is skipped
+  when one already ran <30 min ago, so period changes stay snappy.
+- **Prediction store hygiene**: preds are per-zone (`elspot_preds_<zone>`) and per-model (`m` tag;
+  calibration and the purple dots filter by the currently selected model; legacy untagged entries
+  still count). The Pages/APK price snapshots (`tools/fetch_prices_snapshot.py`) now keep **90 days**
+  (was 36) so offline/rate-limited fallback survives longer gaps.
+- **Data-health surfacing**: the ABOUT data line shows the price source + hours loaded + weather-cache
+  age ("refetch when >60 min or window not covered"); the weather line notes when it was rendered from
+  cache; the chart badge shows `CACHED <time>` and turns red `STALE` when the cached run predates the
+  newest published hour (the launch auto-run then refreshes it).
 - Styled with the **Mistral pixel UI** skill (Press Start 2P / VT323, rainbow gradient, chunky
   borders, CRT scanlines); chart is an inline SVG with `shape-rendering: crispEdges`.
 
@@ -224,6 +264,8 @@ cd elspot-dk2-workflows && uv run pytest apps/worker/tests   # workflow tests (m
 - `index.html` — the whole app (markup + CSS + JS, no dependencies besides Google Fonts)
 - `test.js` — Node tests for the pure chart/stat functions extracted from `index.html`
 - `.nojekyll` — disables Jekyll processing on GitHub Pages
+- `../elspot-dk2-android/` — Android (Capacitor) wrapper: ONNX model parts (`models/timestral-28m.part0..3`,
+  fine-tuned "ft1k"), `app-debug.apk`, `export_onnx.py`, wasm test + reference, launcher kit, build scripts
 
 ## Credits
 

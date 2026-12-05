@@ -1,29 +1,37 @@
 # Elspot DK2 — Android app (on-device ONNX Timestral)
 
-Capacitor WebView app wrapping the `elspot-dk2/` page. The Timestral model runs
-**on the phone** via `onnxruntime-web` (WASM, single-threaded — works in a plain
-Android WebView, no NNAPI/CoreML needed): in the app pick **ON-DEVICE · ONNX (NO KEY)**
-in RUN MODE and press RUN TIMESTRAL — no Mistral API key required. **SERVER · WORKFLOW**
-mode (API key) also works and is the default in the browser.
+Capacitor WebView app wrapping the `elspot-dk2/` page. Everything runs **on the phone**:
+the Timestral model runs via `onnxruntime-web` (WASM, single-threaded — works in a plain
+Android WebView, no NNAPI/CoreML needed) as an ONNX graph on the CPU — no API key, no server.
+The forecast runs **automatically**: at launch once prices load, and whenever you change the zone,
+checkpoint (**5M fast/bundled** vs **28M accurate/ft1k parts**) or horizon in the SETTINGS card
+(no RUN button). A plain browser has no ONNX runtime — changing a setting there just shows a hint.
 
 ## What's inside
 
 - `www/` — built by `tools/sync-www.sh` from `elspot-dk2/index.html` (the ORT loader
   `vendor/ort/ort.min.js` is injected before the app script) + `vendor/ort/` (wasm
-  runtime) + `assets/timestral-5m.onnx` (bundled fp32 model, ~22 MB) + `assets/prices-dk2.json`
-  (bundled price snapshot, refreshed by `tools/fetch_prices_snapshot.py` — the app's last-resort
+  runtime) + `assets/timestral-5m.onnx` (bundled fp32 model, ~22 MB) + `assets/prices-{dk1,dk2,neighbors}.json`
+  (bundled price snapshots, refreshed by `tools/fetch_prices_snapshot.py` — the app's last-resort
   price source when Energinet rate-limits) + `icon.svg` (pixel lightning-bolt icon, also the
   Android launcher icon via `mipmap-*/ic_launcher*.png` generated from the same 8×8 grid).
-- `models/timestral-28m.part{0..3}` — the 28M fp32 ONNX export (~113 MB) split into
-  4 × ~28 MB parts so it can live in git and be served by GitHub Pages; the app
-  downloads and reassembles it on first use (28M on-device). Split/join is plain
-  byte concatenation (`tools/split-model` logic in `export_onnx.py --size 28M`).
+- `models/timestral-28m.part{0..3}` — the **fine-tuned ("ft1k") 28M** fp32 ONNX (~113 MB, exactly
+  113,709,640 bytes) split into 4 × 28,427,410-byte parts so it can live in git and be served by
+  GitHub Pages; the app downloads and reassembles it on first use and caches it in CacheStorage
+  under key `28M.h168.ft1k.onnx` (`modelCacheKey` in `elspot-dk2/index.html` — **bump the key on
+  every weight change** so devices re-download). Split/join is plain byte concatenation.
+  ft1k = `mistralai/Timestral-28M` fine-tuned 1000 steps (AdamW lr 1e-5, pinball over 21 quantiles)
+  on a trailing 3.4 y walk-forward set (2023-07→2025-12, energy-charts prices + Open-Meteo weather),
+  strict train/val/test selected — full provenance, numbers and refresh recipe in
+  `elspot-dk2/README.md` ("Fine-tuning"). The 5M bundled in the APK remains the raw zero-shot checkpoint.
 - `export_onnx.py` — exports `mistralai/Timestral-{5M,28M}` to ONNX (fixed shapes:
-  context T=768 hourly steps = 24 patches of 32, horizon H=96; the app left-pads
-  shorter history with NaN and slices the 96-step output to 24/48/72h). The graph is
-  the full `forecast()` including the clampsym mirrored pass and non-negative clip;
-  categorical covariates (hour-of-day, weekday) are target-encoded **outside** the
-  graph — `buildOnnxInputs`/`targetEncode` in `elspot-dk2/index.html` replicate
+  context T=768 hourly steps = 24 patches of 32, horizon **H=168** = 7 days; the app left-pads
+  shorter history with NaN and slices the 168-step output to 24–168h). Input `known_covariates`
+  is (1,**13**,936) with rows [wind, temp, solar, DE, SE3, 6× N-German weather, enc_hour, enc_weekday];
+  output `quantiles` (1,1,168,21). The graph is the full `forecast()` with the clampsym mirrored pass
+  but **no non-negative clip** (`clip_nonnegative=False` — negative prices are real). Categorical
+  covariates (hour-of-day, weekday) are target-encoded **outside** the graph —
+  `buildOnnxInputs`/`targetEncode` in `elspot-dk2/index.html` replicate
   `timestral.covariate_encoding.target_encode` exactly. Export-time patches rewrite
   ops ONNX opset-18 can't express (asinh/sinh, cummax, unique, bool-where, eye,
   repeat_interleave, index_put) into equivalent supported ops.
@@ -33,22 +41,27 @@ mode (API key) also works and is the default in the browser.
   **absolute URLs** (`new URL("vendor/ort/", location.href)`) and pinned to the plain
   threaded build via `{ mjs, wasm }` (the default would be the jsep variant we don't ship).
 - No remote execution: the UI has no API-key/server mode — RUN TIMESTRAL always runs the ONNX
-  model on-device. Price loading fallback chain: live Energinet (6 retries, Retry-After aware)
-  → `localStorage` cache → bundled `assets/prices-dk2.json` snapshot.
+  model on-device (the `dk2-elspot-forecast` workflow in `../elspot-dk2-workflows/` remains for
+  server-side use). Price loading fallback chain: live Energinet (retries, Retry-After aware)
+  → Pages snapshot (CI-refreshed every 30 min) → `localStorage` cache → bundled
+  `assets/prices-*.json` snapshot in the APK.
 
 ## Verified
 
-- ONNX vs PyTorch (onnxruntime CPU): max abs diff 0.006 DKK/MWh (28M), 0.005 (5M).
-- onnxruntime-web **WASM** vs PyTorch reference: 28M max abs diff 0.0059 DKK/MWh
-  (load 1.1 s, run 1.8 s on a server CPU), 5M 0.0035 (run 0.23 s). fp16 models are
-  NOT used: the wasm build has no fp16 kernels. int8 dynamic quant was inaccurate.
+- ft1k 28M export: ONNX vs PyTorch max rel diff 2.3e-6 (median MAE 0.0004 DKK/MWh).
+- onnxruntime-web **WASM** vs the PyTorch reference (`test/reference-28m.json`, regenerated for the
+  ft1k weights) on the reassembled parts: **PASS**, max abs diff 0.0081 DKK/MWh, median MAE 0.0010
+  (load ~1.2 s, run ~1.9 s on a server CPU). fp16 models are NOT used: the wasm build has no fp16
+  kernels. int8 dynamic quant was inaccurate.
 - `./gradlew assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk`
-  (~27 MB) with `assets/public/` = page + wasm + bundled 5M model.
+  (~28 MB) with `assets/public/` = page + wasm + bundled 5M model; copied to `app-debug.apk`
+  and verified (zipfile markers + `aapt dump badging` → label `elspot`).
 
 ## Build
 
 The Capacitor `android/` project is committed (with the synced web assets in
-`android/app/src/main/assets/public`), so a plain Gradle build works without npm:
+`android/app/src/main/assets/public`), so a plain Gradle build works without npm —
+this is what the F-Droid build server uses (see `FDROID.md`):
 
 ```
 cd android && ./gradlew assembleDebug      # JDK 21 + Android SDK 36
@@ -58,27 +71,25 @@ cd android && ./gradlew assembleDebug      # JDK 21 + Android SDK 36
 Full rebuild from the web source (needs npm):
 
 ```
-npm ci
-./tools/sync-www.sh          # build www/ from elspot-dk2/ + vendor runtime
-npx cap sync android         # re-syncs android/app/src/main/assets/public
-./tools/apply-launcher.sh    # re-apply icon/app name after cap sync
-./tools/build-android-release.sh [versionName] [versionCode]   # full release build
+npm install
+./tools/sync-www.sh                          # build www/ from ../elspot-dk2 + vendor runtime + price snapshots
+CI=true npx cap sync android
+./tools/apply-launcher.sh                    # launcher icon + app_name=elspot
+cd android && JAVA_HOME=<jdk21> ANDROID_HOME=<sdk> ./gradlew assembleDebug   # JDK 21 + Android SDK 36
+cp app/build/outputs/apk/debug/app-debug.apk ../app-debug.apk
 ```
 
-Re-export models (needs the separate Mistral workflows venv, not part of this
-repo): `export_onnx.py --size 28M` (writes `www/assets/timestral-28m.onnx` +
-`test/reference-28m.json`); re-split with the 4-part logic into `models/`.
-
-## F-Droid
-
-This repo is prepared for submission to F-Droid: ISC `LICENSE`, committed
-`android/` Gradle project (Capacitor library vendored in `vendor/`), vendored
-ONNX runtime in `www/vendor/ort/`, fastlane listing metadata in
-`fastlane/metadata/android/en-US/`, and a ready-to-copy fdroiddata recipe in
-`fdroid/`. See [FDROID.md](FDROID.md) for the submission steps and build recipe.
+Re-export the **raw** model (needs the workflows venv):
+`../elspot-dk2-workflows/.venv/bin/python export_onnx.py --size 28M` (writes
+`www/assets/timestral-28m.onnx` + `test/reference-28m.json`). To ship **fine-tuned** weights
+(current parts = ft1k): fine-tune on the trailing 3.4 y (recipe in `elspot-dk2/README.md`),
+export that checkpoint with the same wrapper/patches, re-split into `models/timestral-28m.part0..3`
+(4 × 28,427,410 bytes), regenerate `test/reference-28m.json`, and **bump the cache key**
+(`modelCacheKey` in `elspot-dk2/index.html`).
 
 ## Notes
 
 - On-device context is capped at 768 h (the export shape); history beyond that is dropped.
 - Prices/weather still come from Energinet/Open-Meteo (keyless); cached prices work offline.
-- 123M/209M are server-only (too big for a phone APK).
+- The UI offers 5M (bundled, fast) and 28M (ft1k parts, default). 123M/209M were removed from the UI
+  (too big for a phone).

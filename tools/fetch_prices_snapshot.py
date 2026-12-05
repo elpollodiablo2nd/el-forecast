@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIRS = [ROOT / "www" / "assets", ROOT / "elspot-dk2" / "assets"]
 URL = "https://api.energidataservice.dk/dataset/DayAheadPrices"
 NORDPOOL_URL = "https://dataportal-api.nordpoolgroup.com/api/DayAheadPrices"
-DAYS = 36
+DAYS = 90  # deep history so the snapshot survives longer offline gaps and seeds more calibration origins
 AREAS = ["DK1", "DK2"]
 NEIGHBOR_AREAS = ["DE", "SE3"]  # neighbour-zone day-ahead prices (model covariates)
 

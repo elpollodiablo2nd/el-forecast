@@ -77,10 +77,82 @@ check("nearestSeriesEntry empty -> null", Core.nearestSeriesEntry([], 0) == null
 const tlF = Core.tipLines(tsB, 1.4);
 check("tipLines forecast = label + median + q10-q90 + baseline", tlF[0][0] === "22/11 12:00" && tlF[1][0].indexOf("median") > 0 && tlF[2][0].indexOf("q10") === 0 && tlF[3][0].indexOf("baseline") === 0);
 check("tipLines published", Core.tipLines(tsA, null)[1][0].indexOf("published") > 0 && Core.tipLines(tsA, null).length === 2);
+check("tipLines historic median line", (function () {
+    const tl = Core.tipLines(tsA, null, 0.9);
+    const tl2 = Core.tipLines(tsB, 1.4, 0.8);
+    return tl.length === 3 && tl[2][1] === "#C792EA" && tl[2][0].indexOf("timestral median") === 0
+        && tl2.length === 5 && tl2[3][1] === "#C792EA" && tl2[4][0].indexOf("baseline") === 0;
+})());
 
 // modelCacheKey: bundled models are not cached, downloadable ones are
 check("modelCacheKey 5M bundled -> null", Core.modelCacheKey("5M") === null);
-check("modelCacheKey 28M parts -> cache URL", /28M\.h168\.onnx$/.test(Core.modelCacheKey("28M")));
+check("modelCacheKey 28M parts -> cache URL", /28M\.h168\.ft1k\.onnx$/.test(Core.modelCacheKey("28M")));
+
+// weather/run cache: keys per zone, 1h freshness rule, coverage rule, localStorage roundtrip
+check("weather/run cache keys per zone", Core.weatherCacheKey("DK2") === "elspot_wx_DK2" && Core.runCacheKey("DK1") === "elspot_run_DK1");
+check("weatherIsFresh 1h rule", (function () {
+    const now = Date.parse("2026-12-03T12:00:00Z");
+    return Core.WEATHER_MAX_AGE_MS === 3600000
+        && Core.weatherIsFresh({ at: now - 3599e3 }, now) === true
+        && Core.weatherIsFresh({ at: now - 3600e3 }, now) === true
+        && Core.weatherIsFresh({ at: now - 3601e3 }, now) === false
+        && Core.weatherIsFresh({ at: now + 1000 }, now) === false   // future timestamp = not fresh
+        && Core.weatherIsFresh(null, now) === false;
+})());
+check("weatherCovers window rule", (function () {
+    const now = Date.parse("2026-12-03T12:00:00Z");
+    const mk = (loH, hiH) => ({ at: now, dk: {} , _lo: loH, _hi: hiH,
+        dk: (() => { const o = {}; for (let h = loH; h <= hiH; h++) { const d = new Date(now + h * 3600e3); o[d.toISOString().slice(0, 13) + ":00"] = [1, 2, 3]; } return o; })() });
+    const full = mk(-800, 200);   // covers 768 ctx + 168 h window
+    const short = mk(-100, 200);  // context not covered
+    const noFuture = mk(-800, 100); // horizon not covered
+    return Core.weatherCovers(full, now, 768, 168) === true
+        && Core.weatherCovers(short, now, 768, 168) === false
+        && Core.weatherCovers(noFuture, now, 768, 168) === false
+        && Core.weatherCovers(null, now, 768, 168) === false
+        && Core.weatherCovers({ at: now, dk: {} }, now, 768, 168) === false;
+})());
+check("preds store is per-zone with legacy migration", (function () {
+    const store = {};
+    globalThis.localStorage = {
+        getItem: k => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: k => { delete store[k]; }
+    };
+    const okKeys = Core.predsKey("DK1") === "elspot_preds_DK1" && Core.predsKey("DK2") === "elspot_preds_DK2";
+    // legacy global store migrates into the per-zone key on first read
+    store["elspot_preds"] = JSON.stringify([{ t: 1, med: 5 }]);
+    const migrated = Core.loadPreds(); // state.zone is DK2 in node
+    const okMig = migrated.length === 1 && store["elspot_preds_DK2"] === store["elspot_preds"];
+    Core.savePreds([{ t: 2, med: 6 }, { t: 1, med: 9 }]); // dedupe by hour, newest wins
+    const saved = Core.loadPreds();
+    const okSave = saved.length === 2 && saved.find(p => p.t === 1).med === 9;
+    delete globalThis.localStorage;
+    return okKeys && okMig && okSave && Core.loadPreds().length === 0; // no localStorage -> []
+})());
+check("predsForModel filters by model tag, legacy entries kept", (function () {
+    const preds = [{ t: 1, m: "28M" }, { t: 2, m: "5M" }, { t: 3 }];
+    const a = Core.predsForModel(preds, "28M");
+    const b = Core.predsForModel(preds, "5M");
+    return a.length === 2 && a.every(p => p.t !== 2) && b.length === 2 && b.every(p => p.t !== 1)
+        && Core.predsForModel(null, "28M").length === 0;
+})());
+check("weather/run cache roundtrip via localStorage", (function () {
+    const store = {};
+    globalThis.localStorage = {
+        getItem: k => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: k => { delete store[k]; }
+    };
+    Core.saveWeatherCache("DK2", { dk: { "2026-12-03T10:00": [1, 2, 3] }, de: {} });
+    const w = Core.loadWeatherCache("DK2");
+    const okW = w && w.at > 0 && w.dk["2026-12-03T10:00"][0] === 1;
+    Core.saveRunCache("DK2", { at: 123, modelSize: "28M", horizon: 48, forecast: [{ hour_utc: "x" }] });
+    const r = Core.loadRunCache("DK2");
+    const okR = r && r.modelSize === "28M" && r.horizon === 48 && r.forecast.length === 1;
+    delete globalThis.localStorage;
+    return okW && okR && Core.loadWeatherCache("DK2") === null; // without localStorage -> null, no throw
+})());
 
 // parseHourUtc treats naive timestamps as UTC
 check("parseHourUtc naive = UTC", Core.parseHourUtc("2026-11-20T22:00:00").toISOString() === "2026-11-20T22:00:00.000Z");
@@ -281,22 +353,57 @@ const wide = pairs.map(p => ({ ...p, act: p.med + 40 })); // all 40 above median
 check("conformalK = 2 when all overshoot 2x", Math.abs(Core.conformalK(wide, 0.85) - 2) < 1e-9);
 check("scaleBand widens by k", JSON.stringify(Core.scaleBand(100, 80, 120, 2)) === JSON.stringify([60, 140]));
 check("scaleBand no k -> unchanged", JSON.stringify(Core.scaleBand(100, 80, 120, NaN)) === JSON.stringify([80, 120]));
-check("scaleBand keeps median inside even when center outside [q10,q90]", (function () {
-    var b = Core.scaleBand(110, 80, 100, 1.5);
-    return b[0] <= 110 && b[1] >= 110 && JSON.stringify(b) === JSON.stringify([65, 110]);
-})());
-check("debiased band contains debiased median for any bias (regression: median outside q10-q90)", (function () {
-    var medRaw = 998, q10 = 911, q90 = 1071, k = 1.5; // DK2 28M h0 raw values
-    for (var bias = -300; bias <= 300; bias += 25) {
-        var med = medRaw - bias;
-        var b = Core.scaleBand(med, q10 - bias, q90 - bias, k);
-        if (!(b[0] <= med && med <= b[1])) return false;
-    }
-    return true;
-})());
+
+// applyCalibration: level bias translates the whole curve; median always inside [q10, q90]
+const ac = Core.applyCalibration(100, 80, 120, 1, 50); // bias +50 = over-predicted by 50 -> shift DOWN
+check("applyCalibration subtracts over-prediction bias", ac.med === 50 && ac.q10 === 30 && ac.q90 === 70);
+check("applyCalibration median inside band (big bias)", ac.q10 <= ac.med && ac.med <= ac.q90);
+const ac2 = Core.applyCalibration(100, 80, 120, 2, -300); // big negative bias
+check("applyCalibration negative bias (under-prediction -> shift up), median inside", ac2.med === 400 && ac2.q10 <= ac2.med && ac2.med <= ac2.q90 && ac2.q10 === 360 && ac2.q90 === 440);
+const ac3 = Core.applyCalibration(100, 80, 120, 1, 0);
+check("applyCalibration zero bias unchanged", ac3.med === 100 && ac3.q10 === 80 && ac3.q90 === 120);
+const ac4 = Core.applyCalibration(100, 130, 140, 1, 0); // non-monotone raw (q10 > med) -> clamped
+check("applyCalibration clamps non-monotone raw", ac4.q10 === 100 && ac4.q90 === 140);
 const biased = Array.from({length: 20}, (_, i) => ({ med: 100 + i, act: 90 + i })); // med-act = +10 always
 check("medianError = +10 constant bias", Core.medianError(biased) === 10);
 check("medianError null when few", Core.medianError(biased.slice(0, 5)) === null);
+// seedOrigins: past context-end indices with horizon inside history, >= ctxLen
+{
+    const o1 = Core.seedOrigins(7190, 768, 72, 10, 1);
+    check("seedOrigins 300d history -> 10 origins", o1.length === 10 && o1.every(o => o >= 768 && o + 72 <= 7190));
+    check("seedOrigins 35d live history -> 1 origin", JSON.stringify(Core.seedOrigins(840, 768, 72, 10, 1)) === "[768]");
+    check("seedOrigins too-short history -> none", Core.seedOrigins(800, 768, 72, 10, 1).length === 0);
+    check("seedOrigins respects maxOrigins", Core.seedOrigins(7190, 768, 72, 3, 2).length === 3);
+}
+// pastForecastSeries / fcMaePct: accuracy trace + MAE stat from stored preds vs actuals
+{
+    const H = 3600e3, t0 = Date.UTC(2026, 10, 20, 0);
+    const act = {}; for (let i = 0; i < 100; i++) act[t0 + i * H] = 400 + (i % 24) * 10;
+    const preds = [
+        { h: 0, t: t0 + 10 * H, med: 500, q10: 450, q90: 550, medD: 510 },   // act 500 -> err 10
+        { h: 1, t: t0 + 11 * H, med: 500, q10: 450, q90: 550 },               // no medD -> raw used; act 510 -> err 10
+        { h: 2, t: t0 + 12 * H, med: 999, q10: 900, q90: 1000 },              // act 520 -> err 479 (medD missing)
+        { h: 30, t: t0 + 50 * H, med: 1, q10: 0, q90: 2 },                    // h>=24 -> excluded from fcMaePct(24)
+        { h: 0, t: t0 + 100 * H, med: 1, q10: 0, q90: 2, medD: 1 },           // no actual (beyond map) -> dropped
+    ];
+    const pf = Core.pastForecastSeries(preds, act, t0, t0 + 99 * H);
+    check("pastForecastSeries filters to actuals+window, sorted, medD preferred",
+        pf.length === 4 && pf[0].v === 510 && pf[1].v === 500 && pf.every((e, i) => i === 0 || e.t > pf[i - 1].t));
+    check("pastForecastSeries window cut", Core.pastForecastSeries(preds, act, t0 + 20 * H, t0 + 99 * H).length === 1);
+    // hours >= nowMs are included WITHOUT an actual (trace continues from now into the future)
+    const nowX = t0 + 12 * H;
+    const pf2 = Core.pastForecastSeries(preds, act, t0, t0 + 99 * H, nowX);
+    check("pastForecastSeries includes future preds without actuals",
+        pf2.some(e => e.t > nowX) && pf2.filter(e => e.t < nowX).every(e => act[e.t] != null));
+    const dup = preds.concat([{ h: 5, t: t0 + 10 * H, med: 700, q10: 650, q90: 750, medD: 720 }]); // newer run, same hour
+    const pfd = Core.pastForecastSeries(dup, act, t0, t0 + 99 * H);
+    check("pastForecastSeries dedupes by hour, newest run wins",
+        pfd.filter(e => e.t === t0 + 10 * H).length === 1 && pfd.find(e => e.t === t0 + 10 * H).v === 720);
+    const m = Core.fcMaePct(preds, act, 24);
+    // h<24 rows: errs |510-500|=10, |500-510|=10, |999-520|=479 ; acts 500,510,520
+    check("fcMaePct h<24", m && m.n === 3 && Math.abs(m.maePct - (10 + 10 + 479) / 3 / ((500 + 510 + 520) / 3) * 100) < 1e-9);
+    check("fcMaePct null when empty", Core.fcMaePct([], act, 24) === null);
+}
 check("horizonBucket", Core.horizonBucket(0) === 24 && Core.horizonBucket(23) === 24 && Core.horizonBucket(24) === 48 && Core.horizonBucket(71) === 72
     && Core.horizonBucket(72) === 96 && Core.horizonBucket(95) === 96 && Core.horizonBucket(96) === 120 && Core.horizonBucket(143) === 144
     && Core.horizonBucket(144) === 168 && Core.horizonBucket(500) === 168);
@@ -333,8 +440,19 @@ check("K_BUCKETS 24..168", Array.isArray(Core.K_BUCKETS) && Core.K_BUCKETS.join(
     const lastCtx = new Date(h0 + 799 * 3600e3);
     const fut = []; for (let i = 1; i <= 168; i++) fut.push(new Date(h0 + (799 + i) * 3600e3));
     const fill = Core.buildNeighborFill(nmap2, deWxAll, lastCtx.getTime(), fut);
-    check("buildNeighborFill keeps published hour", fill.DE[Core.utcHourKey(fut[0])] === undefined && fill.DE[Core.utcHourKey(fut[99])] === undefined); // h0+800..899h published in nmap2
-    check("buildNeighborFill fills unpublished future", isFinite(fill.DE[Core.utcHourKey(fut[167])]) && isFinite(fill.SE3[Core.utcHourKey(fut[167])]));
+    // published-at-origin (<= trainEnd+36h) wins; beyond +36h the map value must be IGNORED and ridge-filled (no future leak)
+    check("buildNeighborFill keeps published hour within +36h", fill.DE[Core.utcHourKey(fut[0])] === undefined); // h0+800 <= h0+799+36
+    check("buildNeighborFill fills beyond +36h even if in map", isFinite(fill.DE[Core.utcHourKey(fut[99])]) && isFinite(fill.DE[Core.utcHourKey(fut[167])]) && isFinite(fill.SE3[Core.utcHourKey(fut[167])]));
+    // causality: buildOnnxInputs must mask neighbour values beyond origin+36h
+    {
+        const nmapC = {};
+        for (let i = 0; i < 1000; i++) { const d = new Date(h0 + i * 3600e3); nmapC[Core.utcHourKey(d)] = [1000 + i, 350]; } // distinctive per-hour DE
+        const inpC = Core.buildOnnxInputs(hist, wmap, nmapC); // no deWxMap -> masked hours have no fill -> NaN
+        const colWithin = 768 + 32;  // hour h0+832 <= h0+799+36 -> published at origin -> used
+        const colBeyond = 768 + 132; // hour h0+932 >  h0+835   -> beyond +36h -> masked
+        check("buildOnnxInputs nb within +36h used", inpC.known[3 * 936 + colWithin] === 1832 && inpC.known[4 * 936 + colWithin] === 350);
+        check("buildOnnxInputs nb beyond +36h masked (no future leak)", isNaN(inpC.known[3 * 936 + colBeyond]) && isNaN(inpC.known[4 * 936 + colBeyond]));
+    }
     check("buildNeighborFill respects trainEnd", (function () { // hours after trainEnd must not be trained on: fill still works with only 700 rows
         const nm = {}; for (let i = 0; i < 700; i++) { const d = new Date(h0 + i * 3600e3); nm[Core.utcHourKey(d)] = [300, 350]; }
         const f2 = Core.buildNeighborFill(nm, deWxAll, new Date(h0 + 699 * 3600e3).getTime(), fut);
