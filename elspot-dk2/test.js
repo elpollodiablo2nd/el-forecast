@@ -364,6 +364,35 @@ const ac3 = Core.applyCalibration(100, 80, 120, 1, 0);
 check("applyCalibration zero bias unchanged", ac3.med === 100 && ac3.q10 === 80 && ac3.q90 === 120);
 const ac4 = Core.applyCalibration(100, 130, 140, 1, 0); // non-monotone raw (q10 > med) -> clamped
 check("applyCalibration clamps non-monotone raw", ac4.q10 === 100 && ac4.q90 === 140);
+
+// fcMaeBucket: rolling MAE% per horizon bucket, displayed median (medD) vs actuals
+const actMap48 = {}; const pr48 = [];
+for (let i = 0; i < 20; i++) {
+    const t = Date.UTC(2026, 10, 20) + i * 3600e3;
+    actMap48[t] = 100;
+    pr48.push({ h: 30, t: t, med: 90, medD: 95, q10: 80, q90: 110 }); // bucket 48, |95-100| = 5 -> 5%
+}
+const t24 = Date.UTC(2026, 10, 21); actMap48[t24] = 100;
+pr48.push({ h: 10, t: t24, med: 200, medD: 200, q10: 180, q90: 220 }); // bucket 24, must be excluded
+const m48 = Core.fcMaeBucket(pr48, actMap48, 48);
+check("fcMaeBucket 48h uses medD and bucket filter", m48 && close(m48.maePct, 5, 1e-9) && m48.n === 20);
+check("fcMaeBucket null without actuals", Core.fcMaeBucket([{ h: 30, t: 1, med: 1, q10: 0, q90: 2 }], {}, 48) === null);
+check("fcMaeBucket null on empty", Core.fcMaeBucket([], actMap48, 48) === null);
+
+// currentPriceBoxes: current-hour spot + all-in boxes for the HUD
+const histNow = [
+    { utc: new Date(Date.UTC(2026, 10, 27, 13)), price: 500 },
+    { utc: new Date(Date.UTC(2026, 10, 27, 14)), price: 700 },
+];
+const nowH = Date.UTC(2026, 10, 27, 14, 20); // current hour = 14:00 UTC = 15:00 DK (CET)
+const cpb = Core.currentPriceBoxes(histNow, Core.DEFAULT_TARIFFS.DK2, true, nowH);
+check("currentPriceBoxes picks the current hour", cpb && cpb.hourDk === "2026-11-27 15:00" && cpb.spotKwh === "0.70");
+const feeNow = Core.feeKwhAt(Core.DEFAULT_TARIFFS.DK2, Date.UTC(2026, 10, 27, 14));
+check("currentPriceBoxes all-in = spot+fees+VAT", cpb && close(parseFloat(cpb.allInKwh), Core.allInDkkMwh(700, feeNow) / 1000, 0.005));
+const cpbSpot = Core.currentPriceBoxes(histNow, null, false, nowH);
+check("currentPriceBoxes all-in == spot when fees off", cpbSpot && cpbSpot.allInKwh === cpbSpot.spotKwh && cpbSpot.spotKwh === "0.70");
+check("currentPriceBoxes null when no history", Core.currentPriceBoxes([], null, true, nowH) === null);
+check("currentPriceBoxes null when hour too far", Core.currentPriceBoxes(histNow, null, true, Date.UTC(2026, 10, 30)) === null);
 const biased = Array.from({length: 20}, (_, i) => ({ med: 100 + i, act: 90 + i })); // med-act = +10 always
 check("medianError = +10 constant bias", Core.medianError(biased) === 10);
 check("medianError null when few", Core.medianError(biased.slice(0, 5)) === null);

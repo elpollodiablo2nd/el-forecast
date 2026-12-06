@@ -530,6 +530,42 @@
             return { maePct: sum / n / (asum / n) * 100, n: n };
         }
 
+        // rolling MAE% at ONE horizon bucket (e.g. 48 = hours 24..47 ahead) from stored preds vs
+        // actuals; uses medD (the median actually displayed) when present. null if no matured samples
+        function fcMaeBucket(preds, actMap, bucket) {
+            var sum = 0, asum = 0, n = 0;
+            (preds || []).forEach(function (p) {
+                if (horizonBucket(p.h) !== bucket) return;
+                var a = actMap[p.t];
+                if (a == null || !isFinite(a) || a === 0) return;
+                var m = p.medD != null ? p.medD : p.med;
+                sum += Math.abs(m - a); asum += a; n++;
+            });
+            if (!n) return null;
+            return { maePct: sum / n / (asum / n) * 100, n: n };
+        }
+
+        // current-hour price for the HUD: nearest history point to the current hour ->
+        // { hourDk, spotKwh, allInKwh } (all-in = spot + fees + VAT; equals spot when fees off/unknown)
+        function currentPriceBoxes(history, tariffs, showFees, nowMs) {
+            if (!history || !history.length) return null;
+            var hourMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS;
+            var best = null, bd = Infinity;
+            for (var i = 0; i < history.length; i++) {
+                var d = Math.abs(history[i].utc.getTime() - hourMs);
+                if (d < bd) { bd = d; best = history[i]; }
+            }
+            if (!best || bd > HOUR_MS) return null;
+            var t = best.utc.getTime();
+            var fee = showFees ? feeKwhAt(tariffs, t) : null;
+            var allIn = fee == null ? best.price : allInDkkMwh(best.price, fee);
+            return {
+                hourDk: dkLabel(best.utc),
+                spotKwh: fmtKwh(best.price), // fmtKwh takes DKK/MWh -> kr/kWh
+                allInKwh: fmtKwh(allIn)
+            };
+        }
+
         function horizonBucket(h) {
             return h < 24 ? 24 : h < 48 ? 48 : h < 72 ? 72 : h < 96 ? 96 : h < 120 ? 120 : h < 144 ? 144 : 168;
         }
@@ -1014,6 +1050,7 @@
             seedOrigins: seedOrigins,
             pastForecastSeries: pastForecastSeries,
             fcMaePct: fcMaePct,
+            fcMaeBucket: fcMaeBucket,
             K_BUCKETS: K_BUCKETS,
             clampView: clampView,
             zoomView: zoomView,
@@ -1028,6 +1065,7 @@
             ridgePredict: ridgePredict,
             buildNeighborFill: buildNeighborFill,
             tipLines: tipLines,
+            currentPriceBoxes: currentPriceBoxes,
             dkDay: dkDay,
             dkShort: dkShort,
             WEATHER_MAX_AGE_MS: WEATHER_MAX_AGE_MS,
@@ -1169,9 +1207,14 @@
                 series.forEach(function (e) { if (e.v < minE.v) minE = e; });
                 cheapest = dkShort(minE.dk);
             }
-            var items = [
-                ["CHEAPEST HR", cheapest, "#8CFF6B"]
-            ];
+            var items = [];
+            var cpb = currentPriceBoxes(state.history, tariffs, state.showFees, nowMs);
+            if (cpb) {
+                var hh = cpb.hourDk.slice(11, 16); // "14:00" DK time
+                items.push(["NOW " + hh + " SPOT", cpb.spotKwh + " KR/KWH", "var(--m-orange)"]);
+                items.push(["NOW " + hh + " ALL-IN", cpb.allInKwh + " KR/KWH", "#8CFF6B"]);
+            }
+            items.push(["CHEAPEST HR", cheapest, "#8CFF6B"]);
             if (state.workflowStats && state.workflowStats.wind_avg_ms != null) {
                 items.push(["WIND AVG", state.workflowStats.wind_avg_ms + " m/s", "var(--m-yellow)"]);
             }
@@ -1180,6 +1223,10 @@
                 var bw = bestWindowEntries(series, evH);
                 if (bw) items.push(["EV " + evH + "H FROM " + bw.start.slice(11, 16), fmtKwh(bw.avg) + " KR/KWH", "#8CFF6B"]);
             }
+            var histMapS = {};
+            state.history.forEach(function (p) { histMapS[p.utc.getTime()] = p.price; });
+            var m48 = fcMaeBucket(predsForModel(loadPreds(), document.getElementById("modelSize").value), histMapS, 48);
+            if (m48 && m48.n >= 4) items.push(["MAE 48H", m48.maePct.toFixed(1) + "% \u00b7 n=" + m48.n, "#FF9AD5"]);
             document.getElementById("stats").innerHTML = items.map(function (it) {
                 return '<div class="stat-item"><div class="stat-value" style="color:' + it[2] + '">' + it[1] +
                     '</div><div class="stat-label">' + it[0] + "</div></div>";
@@ -2018,6 +2065,11 @@
             window.addEventListener("error", function (ev) {
                 try { feedback("JS error: " + ev.message + " @" + (ev.filename || "").split("/").pop() + ":" + ev.lineno, "wrong"); } catch (e) {}
             });
+            // HUD live refresh: every minute re-render the stats row so the NOW price boxes and
+            // MAE 48H track hours as they mature into actuals, without needing a new run
+            setInterval(function () {
+                try { if (state.history.length) renderStats(); } catch (e) {}
+            }, 60e3);
             document.getElementById("aboutBtn").addEventListener("click", function () {
                 var panel = document.getElementById("aboutPanel");
                 panel.hidden = !panel.hidden;
