@@ -1212,7 +1212,6 @@
             var cpb = currentPriceBoxes(state.history, tariffs, state.showFees, nowMs);
             if (cpb) {
                 var hh = cpb.hourDk.slice(11, 16); // "14:00" DK time
-                items.push(["NOW " + hh + " SPOT", cpb.spotKwh + " KR/KWH", "var(--m-orange)"]);
                 items.push(["NOW " + hh + " ALL-IN", cpb.allInKwh + " KR/KWH", "#8CFF6B"]);
             }
             items.push(["CHEAPEST HR", cheapest, "#8CFF6B"]);
