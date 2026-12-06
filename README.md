@@ -57,6 +57,17 @@ checkpoint (**5M fast/bundled** vs **28M accurate/ft1k parts**) or horizon in th
   (~28 MB) with `assets/public/` = page + wasm + bundled 5M model; copied to `app-debug.apk`
   and verified (zipfile markers + `aapt dump badging` → label `elspot`).
 
+## Download (auto-built APKs)
+
+Every push to the working branch auto-builds a **signed** APK (`.github/workflows/release-apk.yml`):
+
+👉 **https://github.com/elpollodiablo2nd/el-forecast/releases/download/dev/elspot-dev.apk**
+
+(append `?v=<commit-sha>` to bypass caches; the commit comment and workflow summary carry the exact link).
+Tagged releases land at `releases/download/vX.Y.Z/elspot-vX.Y.Z.apk`. Dev APKs are signed with a
+repo-cached dev key (stable across builds, so updates install) — the official F-Droid build is
+signed by F-Droid itself, so uninstall the dev APK before installing from F-Droid.
+
 ## Build
 
 The Capacitor `android/` project is committed (with the synced web assets in

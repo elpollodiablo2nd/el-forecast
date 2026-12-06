@@ -1,22 +1,30 @@
-name: release-apk
+name: apk
 
-# Builds the unsigned release APK on every v* tag (the same recipe F-Droid uses:
-# committed android/ project, plain Gradle — see FDROID.md). F-Droid signs the APK
-# itself; this artifact is for testing and GitHub-side distribution.
+# Auto-builds a SIGNED elspot APK on every push to the working branch, on v* tags,
+# and on manual dispatch — and always publishes a download link:
+#   branch/dispatch -> pre-release "dev":  https://github.com/elpollodiablo2nd/el-forecast/releases/download/dev/elspot-dev.apk
+#   v* tag          -> release <tag>:      .../releases/download/<tag>/elspot-<tag>.apk
+# The signing keystore is kept in the actions cache (stable signature across builds
+# so updates install over each other). F-Droid signs the official build with its own
+# key; these dev APKs use the repo cache key and are for testing/sharing only.
 
 on:
   push:
+    branches: ['vibe/elspot-fdroid-5fdea7']
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags + full history for versionCode
 
       - uses: actions/setup-java@v4
         with:
@@ -27,9 +35,7 @@ jobs:
         with:
           node-version: '22'
 
-      # Use the preinstalled SDK on the runner and add current cmdline-tools
-      # (android-actions/setup-android@v3 calls `sdkmanager tools`, which no
-      # longer exists in new cmdline-tools).
+      # Preinstalled runner SDK + current cmdline-tools (sdkmanager "tools" no longer exists)
       - name: Set up Android SDK cmdline-tools
         run: |
           SDK="/usr/local/lib/android/sdk"
@@ -38,14 +44,96 @@ jobs:
           unzip -q /tmp/cmdtools.zip -d "$SDK/cmdline-tools"
           mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "build-tools;35.0.0"
+
+      # Stable signing key: restore from the actions cache, create+save on first run
+      - name: Restore signing keystore
+        id: ks
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/elspot-release.keystore
+          key: elspot-signing-keystore-v1
+      - name: Create signing keystore if missing
+        if: steps.ks.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -keystore /tmp/elspot-release.keystore -alias elspot -keyalg RSA -keysize 2048 \
+            -validity 10950 -storepass elspot-release-2026 -keypass elspot-release-2026 \
+            -dname "CN=elspot, OU=elspot, O=elpollodiablo2nd, L=Copenhagen, ST=DK, C=DK"
+      - name: Save signing keystore
+        if: steps.ks.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/elspot-release.keystore
+          key: elspot-signing-keystore-v1
 
       - name: Build release APK
-        run: ./tools/build-android-release.sh
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"; VNAME="${TAG#v}"
+          else
+            VNAME="$(git describe --tags --match 'v*' --abbrev=0 2>/dev/null | sed 's/^v//' || echo 0.1.0)-dev.$(git rev-parse --short HEAD)"
+          fi
+          VCODE="$(git rev-list --count HEAD)"
+          echo "versionName=$VNAME versionCode=$VCODE"
+          ./tools/build-android-release.sh "$VNAME" "$VCODE"
 
-      - name: Upload unsigned release APK
+      - name: Sign APK
+        run: |
+          BT="/usr/local/lib/android/sdk/build-tools/36.0.0"
+          APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/zipalign" -f -p 4 "$APK" /tmp/elspot-aligned.apk
+          "$BT/apksigner" sign --ks /tmp/elspot-release.keystore --ks-pass pass:elspot-release-2026 \
+            --key-pass pass:elspot-release-2026 --ks-key-alias elspot \
+            --out android/app/build/outputs/apk/release/elspot-signed.apk /tmp/elspot-aligned.apk
+          "$BT/apksigner" verify --print-certs android/app/build/outputs/apk/release/elspot-signed.apk
+
+      - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: elspot-release-unsigned-apk
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
-          retention-days: 30
+          name: elspot-signed-apk
+          path: android/app/build/outputs/apk/release/elspot-signed.apk
+          retention-days: 90
+
+      - name: Publish dev pre-release (branch pushes / manual runs)
+        if: github.ref_type == 'branch' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA="$(git rev-parse HEAD)"
+          LINK="https://github.com/${GITHUB_REPOSITORY}/releases/download/dev/elspot-dev.apk"
+          cp android/app/build/outputs/apk/release/elspot-signed.apk /tmp/elspot-dev.apk
+          gh release delete dev --yes --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create dev /tmp/elspot-dev.apk --prerelease \
+            --title "elspot dev build ${SHA:0:9}" \
+            --notes "Auto-built from commit \`$SHA\`. Direct APK link: ${LINK}?v=${SHA}" \
+            --repo "$GITHUB_REPOSITORY"
+          {
+            echo "## 📱 APK ready"
+            echo "- **Direct link:** ${LINK}?v=${SHA}"
+            echo "- commit: \`$SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "APK_LINK=${LINK}?v=${SHA}"
+
+      - name: Comment the APK link on the commit (skip snapshot-refresh chores)
+        if: github.ref_type == 'branch' && !startsWith(github.event.head_commit.message, 'chore: refresh')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA="$(git rev-parse HEAD)"
+          LINK="https://github.com/${GITHUB_REPOSITORY}/releases/download/dev/elspot-dev.apk"
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/comments" \
+            -f body="📱 **APK build ready:** ${LINK}?v=${SHA} (commit \`${SHA:0:9}\`)" || true
+
+      - name: Create release for v* tags
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          cp android/app/build/outputs/apk/release/elspot-signed.apk "/tmp/elspot-${TAG}.apk"
+          gh release create "$TAG" "/tmp/elspot-${TAG}.apk" \
+            --title "elspot ${TAG}" \
+            --notes "Signed APK for ${TAG}. Direct link: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/elspot-${TAG}.apk" \
+            --repo "$GITHUB_REPOSITORY"
+          echo "APK_LINK=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/elspot-${TAG}.apk" >> "$GITHUB_STEP_SUMMARY"
