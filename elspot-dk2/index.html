@@ -267,11 +267,11 @@
         </header>
 
         <section class="card" id="precisionPanel" hidden>
-            <h2>PRECISION \u00b7 % ERROR VS POSTED PRICE</h2>
+            <h2>PRECISION · % ERROR VS POSTED PRICE</h2>
             <div class="controls" style="margin-bottom:0.4rem">
                 <button id="precModel5M" class="btn-alt">5M</button>
                 <button id="precModel28M" class="btn-alt">28M</button>
-                <span class="zoom-ctl" title="Zoom the precision chart: +/\u2212, wheel, or drag sideways">
+                <span class="zoom-ctl" title="Zoom the precision chart: +/- buttons, wheel, or drag sideways">
                     <button id="precZoomOut" class="btn-alt zoom-btn" title="Zoom out">-</button>
                     <button id="precZoomReset" class="btn-alt zoom-btn" title="Reset zoom (fit all)">1x</button>
                     <button id="precZoomIn" class="btn-alt zoom-btn" title="Zoom in">+</button>
@@ -282,14 +282,14 @@
                 <svg id="precisionChart" viewBox="0 0 760 300" role="img" aria-label="Prediction % error at each predicted hour"></svg>
             </div>
             <div class="legend">
-                <span class="l-pb24">\u226424h ahead</span>
-                <span class="l-pb48">\u226448h</span>
-                <span class="l-pb72">\u226472h</span>
-                <span class="l-pb96">\u226496h</span>
-                <span class="l-pb120">\u2264120h</span>
-                <span class="l-pb144">\u2264144h</span>
-                <span class="l-pb168">\u2264168h</span>
-                <span class="l-pavg">avg</span>
+                <span class="l-pb24">1-24h ahead</span>
+                <span class="l-pb48">25-48h ahead</span>
+                <span class="l-pb72">49-72h ahead</span>
+                <span class="l-pb96">73-96h ahead</span>
+                <span class="l-pb120">97-120h ahead</span>
+                <span class="l-pb144">121-144h ahead</span>
+                <span class="l-pb168">145-168h ahead</span>
+                <span class="l-pavg">avg err</span>
             </div>
         </section>
 
