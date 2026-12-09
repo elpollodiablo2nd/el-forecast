@@ -1444,6 +1444,35 @@
             el.textContent = parts.join(" · ");
         }
 
+        // Android Auto bridge: push a small JSON snapshot after every render; the native
+        // ElspotBridge writes it to filesDir/car_snapshot.json for ElspotCarAppService.
+        function pushCarSnapshot() {
+            try {
+                if (!window.ElspotBridge || !window.ElspotBridge.write) return;
+                var tariffs = tariffsFor();
+                var nowMs = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
+                var cpb = currentPriceBoxes(state.history, tariffs, state.showFees, nowMs);
+                var series = combinedSeries(state.history, state.forecast, nowMs, tariffs, state.showFees);
+                var cheapest = null;
+                if (series.length) {
+                    var minE = series[0];
+                    series.forEach(function (e) { if (e.v < minE.v) minE = e; });
+                    cheapest = dkShort(minE.dk) + " \u00b7 " + fmtKwh(minE.v) + " kr/kWh";
+                }
+                var histMap = {};
+                state.history.forEach(function (p) { histMap[p.utc.getTime()] = p.price; });
+                var prec = precisionSummary(precisionPoints(loadPreds(), histMap, document.getElementById("modelSize").value));
+                window.ElspotBridge.write(JSON.stringify({
+                    zone: state.zone,
+                    at: new Date().toISOString(),
+                    now: cpb ? cpb.hourDk + " \u00b7 " + cpb.allInKwh + " kr/kWh" : null,
+                    cheapest: cheapest,
+                    avgErr: prec ? prec.avgPct.toFixed(1) + "% (n=" + prec.n + ")" : null,
+                    hours: series.slice(0, 10).map(function (e) { return { dk: e.dk, v: fmtKwh(e.v) }; })
+                }));
+            } catch (e) {}
+        }
+
         function renderAll() {
             document.getElementById("chartTitle").textContent =
                 "PRICE CHART · " + state.zone + " " + zoneConfig(state.zone).label + " · KR/KWH" + (state.showFees ? " · INCL. FEES+VAT" : " · SPOT ONLY");
@@ -1451,6 +1480,7 @@
             [["stats", renderStats], ["chart", renderChart], ["hours", renderHours], ["dataline", renderDataLine]].forEach(function (part) {
                 try { part[1](); } catch (e) { feedback("render " + part[0] + " failed: " + e.message, "wrong"); }
             });
+            pushCarSnapshot();
         }
 
         function fetchTariffRecords(gln, notes, attempt) {
