@@ -401,6 +401,16 @@ check("fcMaeBucket null on empty", Core.fcMaeBucket([], actMap48, 48) === null);
     check("precisionPoints sorted by t", pts28[0].t < pts28[1].t && pts28[1].t < pts28[2].t);
 }
 
+// precisionYMax: p95-based y scale so one 300% outlier does not flatten the chart
+{
+    const pts = []; for (let i = 0; i < 100; i++) pts.push({ t: i, h: 1, bucket: 24, errPct: 5 });
+    pts.push({ t: 100, h: 1, bucket: 24, errPct: 300 });
+    check("precisionYMax caps a lone 300% outlier", Core.precisionYMax(pts) === 10);
+    const pts2 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, errPct: 42 }));
+    check("precisionYMax scales to real data", Core.precisionYMax(pts2) === 50);
+    check("precisionYMax empty -> floor 10", Core.precisionYMax([]) === 10);
+}
+
 // currentPriceBoxes: current-hour spot + all-in boxes for the HUD
 const histNow = [
     { utc: new Date(Date.UTC(2026, 10, 27, 13)), price: 500 },

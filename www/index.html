@@ -67,7 +67,7 @@
         .about-btn { position: absolute; top: 0.2rem; right: 0.2rem; font-family: 'Press Start 2P', monospace; font-size: 0.6rem; padding: 0.45rem 0.8rem; }
         #precisionChart { width: 100%; height: auto; shape-rendering: crispEdges; display: block; }
         #precisionChart .grid { stroke: rgba(255, 250, 235, 0.25); stroke-width: 2; }
-        #precisionChart .axis { fill: var(--cream); font-size: 13px; font-family: monospace; }
+        #precisionChart .axis { fill: #0B0714; font-size: 13px; font-family: monospace; }
         #precisionChart .trace { stroke: rgba(255, 250, 235, 0.45); stroke-width: 2; fill: none; }
         #precisionChart .avg { stroke: #FF9AD5; stroke-width: 3; stroke-dasharray: 8 6; }
         #precisionChart circle { stroke: #0B0714; stroke-width: 1.5; }
@@ -261,7 +261,7 @@
             <img class="logo-m" src="icon.svg" alt="elspot lightning bolt">
             <h1>ELSPOT</h1>
             <span class="badge">Timestral 1.0 · Denmark</span>
-            <button id="precisionBtn" class="btn-alt about-btn" style="right: 8.4rem" title="Prediction precision: % error vs posted prices over time, per checkpoint">PRECISION</button>
+            <button id="precisionBtn" class="btn-alt about-btn" style="left: 0.2rem; right: auto" title="Prediction precision: % error vs posted prices over time, per checkpoint">PRECISION</button>
             <button id="aboutBtn" class="btn-alt about-btn" title="About / how it works / sources">? ABOUT</button>
         </header>
 
@@ -270,6 +270,11 @@
             <div class="controls" style="margin-bottom:0.4rem">
                 <button id="precModel5M" class="btn-alt">5M</button>
                 <button id="precModel28M" class="btn-alt">28M</button>
+                <span class="zoom-ctl" title="Zoom the precision chart: +/\u2212, wheel, or drag sideways">
+                    <button id="precZoomOut" class="btn-alt zoom-btn" title="Zoom out">\u2212</button>
+                    <button id="precZoomReset" class="btn-alt zoom-btn" title="Reset zoom (fit all)">1\u00d7</button>
+                    <button id="precZoomIn" class="btn-alt zoom-btn" title="Zoom in">+</button>
+                </span>
                 <span id="precisionSummary" class="dim"></span>
             </div>
             <div class="screen">
@@ -612,6 +617,15 @@
             var buckets = {};
             Object.keys(byBucket).forEach(function (k) { buckets[k] = byBucket[k].s / byBucket[k].n; });
             return { avgPct: sum / points.length, n: points.length, byBucket: buckets };
+        }
+
+        // y-axis scale for the precision chart: 95th-percentile based so one huge outlier
+        // does not flatten the rest of the trace (floor 10%)
+        function precisionYMax(points) {
+            if (!points || !points.length) return 10;
+            var errs = points.map(function (p) { return p.errPct; }).sort(function (a, b) { return a - b; });
+            var p95 = errs[Math.min(errs.length - 1, Math.floor(errs.length * 0.95))];
+            return Math.max(10, Math.ceil(Math.max(p95, 10) / 10) * 10);
         }
 
         // current-hour all-in price for the HUD: nearest history point to the current hour ->
@@ -1012,6 +1026,7 @@
             fcMaeBucket: fcMaeBucket,
             precisionPoints: precisionPoints,
             precisionSummary: precisionSummary,
+            precisionYMax: precisionYMax,
             K_BUCKETS: K_BUCKETS,
             clampView: clampView,
             zoomView: zoomView,
@@ -1180,8 +1195,6 @@
             }
             var histMapS = {};
             state.history.forEach(function (p) { histMapS[p.utc.getTime()] = p.price; });
-            var m48 = fcMaeBucket(predsForModel(loadPreds(), document.getElementById("modelSize").value), histMapS, 48);
-            if (m48 && m48.n >= 4) items.push(["MAE 48H", m48.maePct.toFixed(1) + "% \u00b7 n=" + m48.n, "#FF9AD5"]);
             var modelNow = document.getElementById("modelSize").value;
             var prec = precisionSummary(precisionPoints(loadPreds(), histMapS, modelNow));
             if (prec) items.push(["AVG ERR " + modelNow, prec.avgPct.toFixed(1) + "% \u00b7 n=" + prec.n, "#FF9AD5"]);
@@ -1208,20 +1221,26 @@
             if (!pts.length) {
                 svg.innerHTML = "";
                 sumEl.textContent = "no scored predictions yet for " + model + " \u2014 run the forecast, then wait for prices to post";
+                state.precRange = null;
                 return;
             }
             var bucketTxt = K_BUCKETS.filter(function (H) { return sum.byBucket[H] != null; })
                 .map(function (H) { return H + "h " + sum.byBucket[H].toFixed(1) + "%"; }).join(" \u00b7 ");
             sumEl.textContent = model + " avg " + sum.avgPct.toFixed(1) + "% \u00b7 n=" + sum.n + (bucketTxt ? " \u00b7 " + bucketTxt : "");
             var W = 760, H = 300, padL = 52, padR = 14, padT = 12, padB = 30;
-            var t0 = pts[0].t, t1 = pts[pts.length - 1].t;
-            if (t1 <= t0) t1 = t0 + HOUR_MS;
-            var yMax = Math.max(10, Math.ceil(Math.max.apply(null, pts.map(function (p) { return p.errPct; })) / 10) * 10);
+            var t0f = pts[0].t, t1f = pts[pts.length - 1].t;
+            if (t1f <= t0f) t1f = t0f + HOUR_MS;
+            state.precRange = { t0: t0f, t1: t1f };
+            var vw = state.precView ? clampView(state.precView, t0f, t1f, CHART_MIN_SPAN_MS)
+                                    : { start: t0f, span: t1f - t0f };
+            state.precView = vw;
+            var t0 = vw.start, t1 = vw.start + vw.span;
+            var yMax = precisionYMax(pts); // outlier-capped; points above are clamped to the top edge
             function X(t) { return padL + (t - t0) / (t1 - t0) * (W - padL - padR); }
-            function Y(e) { return H - padB - e / yMax * (H - padT - padB); }
+            function Y(e) { return Math.max(padT, H - padB - Math.min(e, yMax) / yMax * (H - padT - padB)); }
             var s = "";
             [0, 0.5, 1].forEach(function (f) {
-                var y = Y(yMax * f);
+                var y = H - padB - yMax * f / yMax * (H - padT - padB);
                 s += '<line class="grid" x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '"/>';
                 s += '<text class="axis" x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + Math.round(yMax * f) + "%</text>";
             });
@@ -1231,8 +1250,9 @@
                 s += '<text class="axis" x="' + x + '" y="' + (H - padB + 18) + '" text-anchor="middle">' + dkShort(utcHourKey(new Date(t))) + "</text>";
             }
             s += '<line class="avg" x1="' + padL + '" y1="' + Y(sum.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum.avgPct) + '"/>';
-            s += '<polyline class="trace" points="' + pts.map(function (p) { return X(p.t).toFixed(1) + "," + Y(p.errPct).toFixed(1); }).join(" ") + '"/>';
-            pts.forEach(function (p) {
+            var vis = pts.filter(function (p) { return p.t >= t0 - HOUR_MS && p.t <= t1 + HOUR_MS; });
+            s += '<polyline class="trace" points="' + vis.map(function (p) { return X(p.t).toFixed(1) + "," + Y(p.errPct).toFixed(1); }).join(" ") + '"/>';
+            vis.forEach(function (p) {
                 s += '<circle cx="' + X(p.t).toFixed(1) + '" cy="' + Y(p.errPct).toFixed(1) + '" r="4" fill="' +
                     (PREC_BUCKET_COLORS[p.bucket] || "#F5F0E1") + '"><title>' + dkShort(utcHourKey(new Date(p.t))) +
                     " \u00b7 +" + p.h + "h \u00b7 " + p.errPct.toFixed(1) + "%</title></circle>";
@@ -2072,8 +2092,8 @@
             window.addEventListener("error", function (ev) {
                 try { feedback("JS error: " + ev.message + " @" + (ev.filename || "").split("/").pop() + ":" + ev.lineno, "wrong"); } catch (e) {}
             });
-            // HUD live refresh: every minute re-render the stats row so the NOW price boxes and
-            // MAE 48H track hours as they mature into actuals, without needing a new run
+            // HUD live refresh: every minute re-render the stats row so the NOW price and
+            // AVG ERR track hours as they mature into actuals, without needing a new run
             setInterval(function () {
                 try { if (state.history.length) renderStats(); } catch (e) {}
             }, 60e3);
@@ -2087,8 +2107,31 @@
                 panel.hidden = !panel.hidden;
                 if (!panel.hidden) renderPrecision();
             });
-            document.getElementById("precModel5M").addEventListener("click", function () { state.precModel = "5M"; renderPrecision(); });
-            document.getElementById("precModel28M").addEventListener("click", function () { state.precModel = "28M"; renderPrecision(); });
+            function precZoom(factor) {
+                var r = state.precRange; if (!r) return;
+                var vw = state.precView || { start: r.t0, span: r.t1 - r.t0 };
+                state.precView = zoomView(vw, r.t0, r.t1, CHART_MIN_SPAN_MS, factor);
+                renderPrecision();
+            }
+            document.getElementById("precModel5M").addEventListener("click", function () { state.precModel = "5M"; state.precView = null; renderPrecision(); });
+            document.getElementById("precModel28M").addEventListener("click", function () { state.precModel = "28M"; state.precView = null; renderPrecision(); });
+            document.getElementById("precZoomIn").addEventListener("click", function () { precZoom(1.5); });
+            document.getElementById("precZoomOut").addEventListener("click", function () { precZoom(1 / 1.5); });
+            document.getElementById("precZoomReset").addEventListener("click", function () { state.precView = null; renderPrecision(); });
+            var pc = document.getElementById("precisionChart");
+            pc.addEventListener("wheel", function (e) { e.preventDefault(); precZoom(e.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
+            var precDrag = null;
+            pc.addEventListener("pointerdown", function (e) { precDrag = { x: e.clientX, view: state.precView }; try { pc.setPointerCapture(e.pointerId); } catch (err) {} });
+            pc.addEventListener("pointermove", function (e) {
+                if (!precDrag || !state.precRange) return;
+                var r = state.precRange, vw = precDrag.view || { start: r.t0, span: r.t1 - r.t0 };
+                var rect = pc.getBoundingClientRect();
+                var msPerPx = vw.span / Math.max(1, rect.width);
+                state.precView = panView(vw, r.t0, r.t1, CHART_MIN_SPAN_MS, -(e.clientX - precDrag.x) * msPerPx);
+                renderPrecision();
+            });
+            pc.addEventListener("pointerup", function () { precDrag = null; });
+            pc.addEventListener("pointercancel", function () { precDrag = null; });
             var zoneSel = document.getElementById("zone");
             try { state.zone = localStorage.getItem("elspot_zone") || "DK2"; } catch (e) {}
             if (!ZONES[state.zone]) state.zone = "DK2";
