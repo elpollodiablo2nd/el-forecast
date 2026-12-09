@@ -257,7 +257,7 @@
             <p class="dim"><b>elspot</b> forecasts Danish day-ahead electricity prices — pick <b>DK2 · EAST</b> (default) or <b>DK1 · WEST</b> in the RUN card (remembered). Everything runs <b>on your device</b>: no API key, no server.</p>
             <p><b>What Timestral is:</b> <a href="https://mistral.ai/news/timestral/">Timestral</a> is Mistral AI's open time-series <b>foundation model</b> — a small patch-transformer that reads the past of a series (here: up to 768 hourly prices) and predicts every future hour at once as <b>21 quantiles</b>, i.e. a full uncertainty curve, not just a point estimate. The <b>5M</b> is the raw zero-shot checkpoint; the <b>28M</b> (default, more accurate) is <b>fine-tuned by us</b> ("ft1k": 1000 steps on the trailing ~3.4 years of DK2/DE-LU/SE3 day-ahead prices + weather, strict train/val/test selected — same ONNX graph, only the weights differ, details in README). In the Android app the model runs fully offline as an ONNX graph on the phone CPU (~1–5 s): the <b>5M</b> is bundled in the APK, the <b>28M</b> is downloaded once from this page and then kept in the app cache. A plain browser has no ONNX runtime — changing any setting there just shows that hint.</p>
             <p><b>Data:</b> prices load automatically — live from Energinet (retries + Retry-After); if the network blocks it, the <b>Pages snapshot</b> (CI-refreshed every 30 min, Nord Pool fallback), then the local cache (freshest wins), then the snapshot bundled in the APK. The banner always names the source; <b>LOAD PRICES</b> forces a live retry. With <b>INCL. FEES+VAT</b> ticked, prices include the mandatory fees — Energinet transmission + system tariff + elafgift, the DSO Nettarif C of your zone (N1 for DK2, TREFOR for DK1; seasonal changes automatic via ValidFrom/ValidTo) — plus 25% VAT: what you actually pay per kWh.</p>
-            <p><b>A run:</b> in the Android app the forecast runs <b>automatically</b> — at launch once prices are loaded, and whenever you change the zone, checkpoint or horizon. It feeds the price history plus <b>covariates</b> to the model: weather at your zone (Open-Meteo), <b>DE/SE3 day-ahead prices</b> — the strongest signal (full-year backtest h24 MAE 16.5% → <b>4.0%</b>) — N-German weather, and hour-of-day/weekday encodings. DE/SE3 prices are published only to ~+36h; beyond that the app fills them with a small on-device <b>ridge forecast</b> (N-German weather + calendar, trained on published hours at run time), which cut day 3–7 error from 32–45% to <b>24–28%</b>. Output: the orange dashed <b>median</b> with a red <b>q10–q90 band</b>, recalibrated on-device from past forecast errors (conformal band width; day-1 level-bias correction) — on the first run the app re-runs the last ~10 days on-device to seed this immediately, then it updates itself daily. Horizons: <b>24–168h (7 days)</b>. The chart starts at the current hour (NOW): green = published day-ahead ahead of now, then the forecast. The <b>purple dots</b> are Timestral's own medians for the published (green) hours, stored exactly as computed at run time &mdash; no future data is ever fed back in (DE/SE3 prices beyond the +36h publication horizon are masked, also for the historical re-runs that seed calibration); every run re-runs from the current hour, so the dots always span the full green region; the chart shows <b>now and forward only</b> (no sliding into the past). The last run and the weather are <b>cached on-device</b> (weather is refetched only when the cache is &gt;1h old, and never just because you changed the horizon/model): on reopen the cached forecast + dots are shown at once with a <b>CACHED</b> badge on the chart (red <b>STALE</b> when the run predates the newest published hour — the auto-run then refreshes it), then the auto-run refreshes them under an <b>UPDATING…</b> badge; the data line under ABOUT shows the price source and the weather-cache age; the cream dashed <b>baseline</b> is the naive reference "tomorrow repeats today's hourly pattern", shown so you can see what the AI adds. Zoom the chart with the <b>+ / − / 1×</b> buttons next to the zone picker, by pinching, or by dragging sideways — labels grow and re-step (down to 1h) as you zoom; tap a point for exact values. The green shaded <b>EV window</b> is the cheapest contiguous 4/6/8h charge run from now; the grid below lists every hour in kr/kWh with its q10–q90 range.</p>
+            <p><b>A run:</b> in the Android app the forecast runs <b>automatically</b> — at launch once prices are loaded, and whenever you change the zone, checkpoint or horizon. It feeds the price history plus <b>covariates</b> to the model: weather at your zone (Open-Meteo), <b>DE/SE3 day-ahead prices</b> — the strongest signal (full-year backtest h24 MAE 16.5% → <b>4.0%</b>) — N-German weather, and hour-of-day/weekday encodings. DE/SE3 prices are published only to ~+36h; beyond that they are masked (NaN), exactly as in the fine-tuned model's training data. Output: the orange dashed <b>median</b> with a red <b>q10–q90 band</b>, recalibrated on-device from past forecast errors (conformal band width; day-1 level-bias correction) — on the first run the app re-runs the last ~10 days on-device to seed this immediately, then it updates itself daily. Horizons: <b>24–168h (7 days)</b>. The chart starts at the current hour (NOW): green = published day-ahead ahead of now, then the forecast. The <b>purple dots</b> are Timestral's own medians for the published (green) hours, stored exactly as computed at run time &mdash; no future data is ever fed back in (DE/SE3 prices beyond the +36h publication horizon are masked, also for the historical re-runs that seed calibration); every run re-runs from the current hour, so the dots always span the full green region; the chart shows <b>now and forward only</b> (no sliding into the past). The last run and the weather are <b>cached on-device</b> (weather is refetched only when the cache is &gt;1h old, and never just because you changed the horizon/model): on reopen the cached forecast + dots are shown at once with a <b>CACHED</b> badge on the chart (red <b>STALE</b> when the run predates the newest published hour — the auto-run then refreshes it), then the auto-run refreshes them under an <b>UPDATING…</b> badge; the data line under ABOUT shows the price source and the weather-cache age; the cream dashed <b>baseline</b> is the naive reference "tomorrow repeats today's hourly pattern", shown so you can see what the AI adds. Zoom the chart with the <b>+ / − / 1×</b> buttons next to the zone picker, by pinching, or by dragging sideways — labels grow and re-step (down to 1h) as you zoom; tap a point for exact values. The green shaded <b>EV window</b> is the cheapest contiguous 4/6/8h charge run from now; the grid below lists every hour in kr/kWh with its q10–q90 range.</p>
             <p><b>Accuracy</b> (DK2 backtests, MAE as % of mean price): full-year 28M: h24 <b>4.0%</b>, h48 8.7%, h72 12.3%; 7-month 7-day run with the ridge fill: day1 6.3% → day2 16.0% → day3 27.7% → day7 26.9% (naive baseline 28–51%). With the fine-tuned 28M (ft1k, shipped) on a spike-heavy Jun–Dec 2026 walk-forward window (35 origins, raw checkpoint scored on the same origins): day1 <b>23.3%</b> → day7 25.8%, overall <b>25.2% vs 33.7% raw</b> (naive 27.6%), spike-hour capture 37.6→<b>46.6%</b>. For reference, published competitors land at ~19–25% (elforbrug.nu) and 15–22% (elpriser.dk; their day-1 is scored pre-auction) from day 1. The largest remaining errors are wind-gust hours beyond +36h. Negative prices (92% of them occur in hours with wind >15 m/s) are forecastable — the ONNX export is not clamped at 0.</p>
             <p class="dim">Sources: prices &amp; fees — <a href="https://www.energidataservice.dk/tso-electricity/DayAheadPrices">Energi Data Service (Energinet)</a>, DayAheadPrices (day-ahead, published daily ~13:00 CET) + DatahubPricelist (Energinet GLN 5790000432752; N1 5790001089030 DK2; TREFOR 5790000392261 DK1); weather — <a href="https://open-meteo.com/">Open-Meteo</a>; model — <a href="https://docs.mistral.ai/models/timestral-1-0-28m">Mistral Timestral 1.0</a>, ONNX-exported and bundled in <b>elspot-dk2-android/</b>; snapshots refreshed every 30 min by a GitHub Actions workflow. Full docs: <a href="README.md">README.md</a>.</p>
             <p id="weatherLine" class="dim" style="margin-top:0.6rem"></p>
@@ -365,7 +365,7 @@
         var ONNX_T = 768, ONNX_H = 168, ONNX_Q = 21, ONNX_C = 13; // fixed export shapes (768 ctx + 168 h = up to 7 days); 13 covariate rows
         var K_BUCKETS = [24, 48, 72, 96, 120, 144, 168]; // horizon buckets for band calibration + level bias
         var CHART_MIN_SPAN_MS = 6 * 3600e3; // chart zoom floor: 6h window (1h axis ticks)
-        var DE_WX_POINTS = [[54.79789, 9.445545], [54.024605, 10.465116], [53.60281, 10.0]]; // N-Germany (Flensburg, Fehmarn area, Hamburg) for the neighbour-price ridge
+        var DE_WX_POINTS = [[54.79789, 9.445545], [54.024605, 10.465116], [53.60281, 10.0]]; // N-Germany (Flensburg, Fehmarn area, Hamburg) for the DE-weather ONNX rows
         var DE_WX_VARS = ["wind_speed_100m", "wind_speed_10m", "shortwave_radiation", "temperature_2m", "cloud_cover", "surface_pressure"];
         var ONNX_MED_I = 10, ONNX_Q10_I = 2, ONNX_Q90_I = 18; // quantile levels 0.01..0.99
         var ONNX_MODEL_URLS = { "5M": "assets/timestral-5m.onnx" }; // bundled in the APK
@@ -592,118 +592,10 @@
         // how many x ticks fit without overlap, given the label size and plot width
         function xMaxTicks(axisPx, plotW) { return Math.max(3, Math.floor(plotW / (axisPx * 3.2))); }
 
-        // ---- neighbour-price ridge fill (DE/SE3 beyond the published ~+36h day-ahead) ----
-        // Mirrors the sandbox prototype (proto7.py): walk-forward ridge per area on
-        // [1, 24 hour dummies, 7 weekday dummies, windpw, wind10, solar, temp, cloud, pres],
-        // trained on published hours only. Backtest (35 origins, 7 months, 28M):
-        // day 3-7 MAE 32-45% -> 25-29% with this fill.
-
         function windPowerProxy(w100) { // cubic power curve above 3 m/s, capped at 25 m/s
             if (!isFinite(w100)) return NaN;
             var v = Math.max(0, Math.min(w100, 25) - 3);
             return v * v * v / (22 * 22 * 22);
-        }
-
-        function deFeatRow(date, deWx) { // 38-col feature row; deWx: utcHourKey -> [w100, w10, solar, temp, cloud, pres]
-            var w = deWx ? deWx[utcHourKey(date)] : null;
-            var row = [1], hr = date.getUTCHours(), wd = weekdayMon0(date), i;
-            for (i = 0; i < 24; i++) row.push(i === hr ? 1 : 0);
-            for (i = 0; i < 7; i++) row.push(i === wd ? 1 : 0);
-            row.push(w ? windPowerProxy(w[0]) : NaN, w && isFinite(w[1]) ? w[1] : NaN,
-                     w && isFinite(w[2]) ? w[2] : NaN, w && isFinite(w[3]) ? w[3] : NaN,
-                     w && isFinite(w[4]) ? w[4] : NaN, w && isFinite(w[5]) ? w[5] : NaN);
-            return row;
-        }
-
-        function solveLinear(A, b) { // Gaussian elimination with partial pivoting; null if singular
-            var n = b.length, i, j, k;
-            var M = A.map(function (row, r) { return row.concat([b[r]]); });
-            for (k = 0; k < n; k++) {
-                var piv = k;
-                for (i = k + 1; i < n; i++) if (Math.abs(M[i][k]) > Math.abs(M[piv][k])) piv = i;
-                if (!(Math.abs(M[piv][k]) > 1e-12)) return null;
-                if (piv !== k) { var t = M[piv]; M[piv] = M[k]; M[k] = t; }
-                for (i = k + 1; i < n; i++) {
-                    var f = M[i][k] / M[k][k];
-                    for (j = k; j <= n; j++) M[i][j] -= f * M[k][j];
-                }
-            }
-            var x = new Array(n);
-            for (i = n - 1; i >= 0; i--) {
-                var s = M[i][n];
-                for (j = i + 1; j < n; j++) s -= M[i][j] * x[j];
-                x[i] = s / M[i][i];
-            }
-            return x;
-        }
-
-        function ridgeFit(rows, ys) { // normal equations on standardized features (col 0 = intercept, not standardized)
-            var n = rows.length;
-            if (!n || n < 60) return null;
-            var k = rows[0].length, i, j;
-            var mu = new Array(k).fill(0), sd = new Array(k).fill(1);
-            for (i = 1; i < k; i++) {
-                var s = 0, c = 0;
-                for (j = 0; j < n; j++) if (isFinite(rows[j][i])) { s += rows[j][i]; c++; }
-                if (c > 0) mu[i] = s / c;
-            }
-            for (i = 1; i < k; i++) {
-                var v = 0, c2 = 0;
-                for (j = 0; j < n; j++) if (isFinite(rows[j][i])) { var d = rows[j][i] - mu[i]; v += d * d; c2++; }
-                sd[i] = c2 > 1 && v > 0 ? Math.sqrt(v / c2) : 1;
-            }
-            var A = [], b = new Array(k).fill(0);
-            for (i = 0; i < k; i++) A.push(new Array(k).fill(0));
-            for (j = 0; j < n; j++) {
-                var xs = new Array(k);
-                for (i = 0; i < k; i++) xs[i] = i === 0 ? 1 : (isFinite(rows[j][i]) ? (rows[j][i] - mu[i]) / sd[i] : 0);
-                for (i = 0; i < k; i++) {
-                    b[i] += xs[i] * ys[j];
-                    for (var l = i; l < k; l++) A[i][l] += xs[i] * xs[l];
-                }
-            }
-            for (i = 0; i < k; i++) {
-                for (j = 0; j < i; j++) A[i][j] = A[j][i];
-                A[i][i] += 1e-6 * n; // tiny ridge for numerical stability
-            }
-            var beta = solveLinear(A, b);
-            return beta ? { mu: mu, sd: sd, beta: beta, k: k } : null;
-        }
-
-        function ridgePredict(m, row) {
-            var s = 0;
-            for (var i = 0; i < m.k; i++) {
-                var x = i === 0 ? 1 : (isFinite(row[i]) ? (row[i] - m.mu[i]) / m.sd[i] : 0); // missing -> train mean
-                s += m.beta[i] * x;
-            }
-            return s;
-        }
-
-        function buildNeighborFill(neighborMap, deWxMap, trainEndMs, futureHours) {
-            var fill = { DE: {}, SE3: {} };
-            if (!neighborMap || !deWxMap) return fill;
-            [["DE", 0], ["SE3", 1]].forEach(function (area) {
-                var name = area[0], idx = area[1], rows = [], ys = [], key;
-                for (key in neighborMap) {
-                    var nb = neighborMap[key];
-                    if (!nb || !isFinite(nb[idx])) continue;
-                    var t = parseHourUtc(key + ":00").getTime();
-                    if (t > trainEndMs) continue; // train on known/published hours only
-                    var row = deFeatRow(new Date(t), deWxMap), ok = true;
-                    for (var i = 0; i < row.length; i++) if (!isFinite(row[i])) { ok = false; break; }
-                    if (ok) { rows.push(row); ys.push(nb[idx]); }
-                }
-                var m = ridgeFit(rows, ys);
-                if (!m) return;
-                var pubLimitMs = trainEndMs + 36 * 3600e3; // only hours published at the origin count as "published"
-                futureHours.forEach(function (fh) {
-                    if (!fh) return;
-                    var fk = utcHourKey(fh), nbv = neighborMap[fk];
-                    if (nbv && isFinite(nbv[idx]) && fh.getTime() <= pubLimitMs) return; // published at origin wins
-                    fill[name][fk] = ridgePredict(m, deFeatRow(fh, deWxMap));
-                });
-            });
-            return fill;
         }
 
         function dkDay(dkStr) { return dkStr.slice(8, 10) + "/" + dkStr.slice(5, 7); } // "26/11"
@@ -957,7 +849,7 @@
             // last ONNX_T hours (NaN left-padded) + ONNX_H future hours; known covariates
             // rows = [wind, temp, solar, DE, SE3, de_windpw, de_wind10, de_solar, de_temp, de_cloud, de_pres,
             //         enc_hour, enc_weekday] over T+H, NaN = missing
-            // DE/SE3 beyond the published day-ahead (~+36h) are filled from buildNeighborFill(deWxMap)
+            // DE/SE3 beyond the published day-ahead (~+36h) stay NaN, as in the ft1k training data
             var pts = (history || []).slice(-ONNX_T);
             var pad = ONNX_T - pts.length, i;
             var hours = [], prices = [];
@@ -967,7 +859,6 @@
             var pubLimitMs = last.getTime() + 36 * HOUR_MS; // day-ahead is published only to ~+36h from the origin; neighbour values beyond that (published later) must NOT be used — no future leak, also for seeded past origins
             for (i = 1; i <= ONNX_H; i++) hours.push(new Date(last.getTime() + i * HOUR_MS));
             var L = ONNX_T + ONNX_H;
-            var nbFill = deWxMap ? buildNeighborFill(neighborMap, deWxMap, hours[ONNX_T - 1].getTime(), hours.slice(ONNX_T)) : null;
             var context = new Float32Array(ONNX_T);
             for (i = 0; i < ONNX_T; i++) context[i] = prices[i];
             var hourCodes = new Array(L), weekCodes = new Array(L);
@@ -987,10 +878,10 @@
                 known[0 * L + i] = w ? w[0] : NaN;
                 known[1 * L + i] = w ? w[1] : NaN;
                 known[2 * L + i] = w ? w[2] : NaN;
-                var nb = hh && hh.getTime() <= pubLimitMs ? (neighborMap || {})[utcHourKey(hh)] : null; // published-at-origin only
+                var nb = hh && hh.getTime() <= pubLimitMs ? (neighborMap || {})[utcHourKey(hh)] : null; // published-at-origin only; beyond ~+36h NaN (no fill)
                 var fkey = hh ? utcHourKey(hh) : null;
-                known[3 * L + i] = nb && isFinite(nb[0]) ? nb[0] : (nbFill && fkey && isFinite(nbFill.DE[fkey]) ? nbFill.DE[fkey] : NaN); // DE day-ahead, else ridge fill
-                known[4 * L + i] = nb && isFinite(nb[1]) ? nb[1] : (nbFill && fkey && isFinite(nbFill.SE3[fkey]) ? nbFill.SE3[fkey] : NaN); // SE3 day-ahead, else ridge fill
+                known[3 * L + i] = nb && isFinite(nb[0]) ? nb[0] : NaN; // DE day-ahead
+                known[4 * L + i] = nb && isFinite(nb[1]) ? nb[1] : NaN; // SE3 day-ahead
                 var dw = hh && deWxMap ? deWxMap[fkey] : null; // N-Germany weather rows (deWxMap: [w100, w10, solar, temp, cloud, pres])
                 known[5 * L + i] = dw ? windPowerProxy(dw[0]) : NaN;
                 known[6 * L + i] = dw && isFinite(dw[1]) ? dw[1] : NaN;
@@ -1059,11 +950,6 @@
             chartPads: chartPads,
             xMaxTicks: xMaxTicks,
             windPowerProxy: windPowerProxy,
-            deFeatRow: deFeatRow,
-            solveLinear: solveLinear,
-            ridgeFit: ridgeFit,
-            ridgePredict: ridgePredict,
-            buildNeighborFill: buildNeighborFill,
             tipLines: tipLines,
             currentPriceBoxes: currentPriceBoxes,
             dkDay: dkDay,
@@ -1621,7 +1507,7 @@
         }
 
         function fetchWeatherMap(daysBack) {
-            // DK zone point (3 vars -> ONNX weather rows) + 3 N-Germany points (6 vars -> neighbour ridge);
+            // DK zone point (3 vars -> ONNX weather rows) + 3 N-Germany points (6 vars -> DE-weather ONNX rows);
             // archive (daysBack) + 8-day forecast each. Returns { dk: map, de: map }.
             var zw = zoneConfig(state.zone);
             var dkVars = ["wind_speed_10m", "temperature_2m", "shortwave_radiation"];

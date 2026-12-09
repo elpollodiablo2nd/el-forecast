@@ -438,58 +438,24 @@ check("horizonBucket", Core.horizonBucket(0) === 24 && Core.horizonBucket(23) ==
     && Core.horizonBucket(144) === 168 && Core.horizonBucket(500) === 168);
 check("K_BUCKETS 24..168", Array.isArray(Core.K_BUCKETS) && Core.K_BUCKETS.join(",") === "24,48,72,96,120,144,168");
 
-// ridge neighbour fill: solveLinear / ridgeFit / deFeatRow / buildNeighborFill / buildOnnxInputs fill
+// neighbour masking in buildOnnxInputs: published DE/SE3 used within +36h, NaN beyond (no ridge fill)
 {
-    const A = [[2, 1, 0], [1, 3, 1], [0, 1, 4]], b = [4, 10, 14]; // A·x with x = 1,2,3
-    const x = Core.solveLinear(A, b);
-    check("solveLinear 3x3", !!x && Math.abs(x[0] - 1) < 1e-9 && Math.abs(x[1] - 2) < 1e-9 && Math.abs(x[2] - 3) < 1e-9);
-    check("solveLinear singular -> null", Core.solveLinear([[1, 1], [1, 1]], [1, 2]) === null);
     check("windPowerProxy", Core.windPowerProxy(25) === 1 && Core.windPowerProxy(3) === 0 && Core.windPowerProxy(0) === 0 && isNaN(Core.windPowerProxy(NaN)));
-    const d0 = new Date(h0 + 18 * 3600e3); // hour 18
-    const deWx0 = {}; deWx0[Core.utcHourKey(d0)] = [10, 9, 100, 12, 40, 1010];
-    const r0 = Core.deFeatRow(d0, deWx0);
-    check("deFeatRow shape/dummies", r0.length === 38 && r0[0] === 1 && r0[1 + 18] === 1 && r0[1 + 3] === 0 && r0[32] === Core.windPowerProxy(10));
-    // synthetic linear target learned by ridgeFit
-    const rows = [], ys = [];
-    for (let i = 0; i < 300; i++) {
-        const d = new Date(h0 + i * 3600e3);
-        const w100 = 5 + (i % 10), temp = 10 + (i % 7);
-        const dw = {}; dw[Core.utcHourKey(d)] = [w100, w100 - 1, 100, temp, 50, 1013];
-        rows.push(Core.deFeatRow(d, dw));
-        ys.push(200 + 3 * temp - 0.5 * Core.windPowerProxy(w100) + (d.getUTCHours() === 18 ? 100 : 0));
-    }
-    const m = Core.ridgeFit(rows, ys);
-    check("ridgeFit recovers linear target", !!m && Math.abs(Core.ridgePredict(m, rows[250]) - ys[250]) < 0.05); // tiny ridge shrinkage
-    check("ridgeFit too few rows -> null", Core.ridgeFit(rows.slice(0, 10), ys.slice(0, 10)) === null);
-    // buildNeighborFill: published hours kept, unpublished future filled
-    const nmap2 = {};
-    for (let i = 0; i < 900; i++) { const d = new Date(h0 + i * 3600e3); nmap2[Core.utcHourKey(d)] = [300 + i * 0.1, 350]; } // covers future hours h0+800..899 as published
-    const deWxAll = {};
-    for (let i = 0; i < 1000; i++) { const d = new Date(h0 + i * 3600e3); deWxAll[Core.utcHourKey(d)] = [8, 7, 100, 12, 40, 1010]; }
-    const lastCtx = new Date(h0 + 799 * 3600e3);
-    const fut = []; for (let i = 1; i <= 168; i++) fut.push(new Date(h0 + (799 + i) * 3600e3));
-    const fill = Core.buildNeighborFill(nmap2, deWxAll, lastCtx.getTime(), fut);
-    // published-at-origin (<= trainEnd+36h) wins; beyond +36h the map value must be IGNORED and ridge-filled (no future leak)
-    check("buildNeighborFill keeps published hour within +36h", fill.DE[Core.utcHourKey(fut[0])] === undefined); // h0+800 <= h0+799+36
-    check("buildNeighborFill fills beyond +36h even if in map", isFinite(fill.DE[Core.utcHourKey(fut[99])]) && isFinite(fill.DE[Core.utcHourKey(fut[167])]) && isFinite(fill.SE3[Core.utcHourKey(fut[167])]));
     // causality: buildOnnxInputs must mask neighbour values beyond origin+36h
     {
         const nmapC = {};
         for (let i = 0; i < 1000; i++) { const d = new Date(h0 + i * 3600e3); nmapC[Core.utcHourKey(d)] = [1000 + i, 350]; } // distinctive per-hour DE
-        const inpC = Core.buildOnnxInputs(hist, wmap, nmapC); // no deWxMap -> masked hours have no fill -> NaN
+        const inpC = Core.buildOnnxInputs(hist, wmap, nmapC);
         const colWithin = 768 + 32;  // hour h0+832 <= h0+799+36 -> published at origin -> used
         const colBeyond = 768 + 132; // hour h0+932 >  h0+835   -> beyond +36h -> masked
         check("buildOnnxInputs nb within +36h used", inpC.known[3 * 936 + colWithin] === 1832 && inpC.known[4 * 936 + colWithin] === 350);
         check("buildOnnxInputs nb beyond +36h masked (no future leak)", isNaN(inpC.known[3 * 936 + colBeyond]) && isNaN(inpC.known[4 * 936 + colBeyond]));
     }
-    check("buildNeighborFill respects trainEnd", (function () { // hours after trainEnd must not be trained on: fill still works with only 700 rows
-        const nm = {}; for (let i = 0; i < 700; i++) { const d = new Date(h0 + i * 3600e3); nm[Core.utcHourKey(d)] = [300, 350]; }
-        const f2 = Core.buildNeighborFill(nm, deWxAll, new Date(h0 + 699 * 3600e3).getTime(), fut);
-        return isFinite(f2.DE[Core.utcHourKey(fut[167])]);
-    })());
-    const inp3 = Core.buildOnnxInputs(hist, wmap, nmap, deWxAll); // nmap covers 900h: future i=768..867 published, 868..935 filled
-    check("buildOnnxInputs published nb kept with fill on", inp3.known[3 * 936 + 800] === 300);
-    check("buildOnnxInputs ridge fill beyond published", isFinite(inp3.known[3 * 936 + 935]) && isFinite(inp3.known[4 * 936 + 935]));
+    const deWxAll = {};
+    for (let i = 0; i < 1000; i++) { const d = new Date(h0 + i * 3600e3); deWxAll[Core.utcHourKey(d)] = [8, 7, 100, 12, 40, 1010]; }
+    const inp3 = Core.buildOnnxInputs(hist, wmap, nmap, deWxAll); // nmap covers 900h: future i=768..835 published, 836..935 beyond +36h
+    check("buildOnnxInputs published nb kept", inp3.known[3 * 936 + 800] === 300);
+    check("buildOnnxInputs no fill beyond published (NaN even with deWxMap)", isNaN(inp3.known[3 * 936 + 935]) && isNaN(inp3.known[4 * 936 + 935]));
     check("buildOnnxInputs deWx rows from deWxMap", isFinite(inp3.known[5 * 936 + 800]) && close(inp3.known[5 * 936 + 800], Core.windPowerProxy(8), 1e-9) && inp3.known[6 * 936 + 800] === 7 && inp3.known[10 * 936 + 800] === 1010);
 }
 
