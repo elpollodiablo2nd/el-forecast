@@ -65,6 +65,18 @@
         }
 
         .about-btn { position: absolute; top: 0.2rem; right: 0.2rem; font-family: 'Press Start 2P', monospace; font-size: 0.6rem; padding: 0.45rem 0.8rem; }
+        #precisionChart { width: 100%; height: auto; shape-rendering: crispEdges; display: block; }
+        #precisionChart .grid { stroke: rgba(255, 250, 235, 0.25); stroke-width: 2; }
+        #precisionChart .axis { fill: var(--cream); font-size: 13px; font-family: monospace; }
+        #precisionChart .trace { stroke: rgba(255, 250, 235, 0.45); stroke-width: 2; fill: none; }
+        #precisionChart .avg { stroke: #FF9AD5; stroke-width: 3; stroke-dasharray: 8 6; }
+        #precisionChart circle { stroke: #0B0714; stroke-width: 1.5; }
+        .legend .l-pb24::before { background: #8CFF6B; } .legend .l-pb48::before { background: #FFD166; }
+        .legend .l-pb72::before { background: #FF9AD5; } .legend .l-pb96::before { background: #C792EA; }
+        .legend .l-pb120::before { background: #7AD7FF; } .legend .l-pb144::before { background: #FF8A5C; }
+        .legend .l-pb168::before { background: #F5F0E1; }
+        .legend .l-pavg::before { background: repeating-linear-gradient(90deg, #FF9AD5 0 6px, transparent 6px 10px); }
+        #precisionPanel .btn-alt.active { outline: 3px solid var(--m-orange); }
         #aboutPanel p { font-size: 1.15rem; line-height: 1.5; margin: 0.7rem 0; }
         .logo-m { width: 96px; height: 96px; shape-rendering: crispEdges; filter: drop-shadow(5px 5px 0 rgba(0,0,0,0.8)); animation: bob 1.6s steps(2, jump-none) infinite; }
         @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
@@ -249,8 +261,31 @@
             <img class="logo-m" src="icon.svg" alt="elspot lightning bolt">
             <h1>ELSPOT</h1>
             <span class="badge">Timestral 1.0 · Denmark</span>
+            <button id="precisionBtn" class="btn-alt about-btn" style="right: 8.4rem" title="Prediction precision: % error vs posted prices over time, per checkpoint">PRECISION</button>
             <button id="aboutBtn" class="btn-alt about-btn" title="About / how it works / sources">? ABOUT</button>
         </header>
+
+        <section class="card" id="precisionPanel" hidden>
+            <h2>PRECISION \u00b7 % ERROR VS POSTED PRICE</h2>
+            <div class="controls" style="margin-bottom:0.4rem">
+                <button id="precModel5M" class="btn-alt">5M</button>
+                <button id="precModel28M" class="btn-alt">28M</button>
+                <span id="precisionSummary" class="dim"></span>
+            </div>
+            <div class="screen">
+                <svg id="precisionChart" viewBox="0 0 760 300" role="img" aria-label="Prediction % error at each predicted hour"></svg>
+            </div>
+            <div class="legend">
+                <span class="l-pb24">\u226424h ahead</span>
+                <span class="l-pb48">\u226448h</span>
+                <span class="l-pb72">\u226472h</span>
+                <span class="l-pb96">\u226496h</span>
+                <span class="l-pb120">\u2264120h</span>
+                <span class="l-pb144">\u2264144h</span>
+                <span class="l-pb168">\u2264168h</span>
+                <span class="l-pavg">avg</span>
+            </div>
+        </section>
 
         <section class="card" id="aboutPanel" hidden>
             <h2>ABOUT · HOW IT WORKS · SOURCES</h2>
@@ -259,6 +294,7 @@
             <p><b>Data:</b> prices load automatically — live from Energinet (retries + Retry-After); if the network blocks it, the <b>Pages snapshot</b> (CI-refreshed every 30 min, Nord Pool fallback), then the local cache (freshest wins), then the snapshot bundled in the APK. The banner always names the source; <b>LOAD PRICES</b> forces a live retry. With <b>INCL. FEES+VAT</b> ticked, prices include the mandatory fees — Energinet transmission + system tariff + elafgift, the DSO Nettarif C of your zone (N1 for DK2, TREFOR for DK1; seasonal changes automatic via ValidFrom/ValidTo) — plus 25% VAT: what you actually pay per kWh.</p>
             <p><b>A run:</b> in the Android app the forecast runs <b>automatically</b> — at launch once prices are loaded, and whenever you change the zone, checkpoint or horizon. It feeds the price history plus <b>covariates</b> to the model: weather at your zone (Open-Meteo), <b>DE/SE3 day-ahead prices</b> — the strongest signal (full-year backtest h24 MAE 16.5% → <b>4.0%</b>) — N-German weather, and hour-of-day/weekday encodings. DE/SE3 prices are published only to ~+36h; beyond that they are masked (NaN), exactly as in the fine-tuned model's training data. Output: the orange dashed <b>median</b> with a red <b>q10–q90 band</b>, recalibrated on-device from past forecast errors (conformal band width; day-1 level-bias correction) — on the first run the app re-runs the last ~10 days on-device to seed this immediately, then it updates itself daily. Horizons: <b>24–168h (7 days)</b>. The chart starts at the current hour (NOW): green = published day-ahead ahead of now, then the forecast. The <b>purple dots</b> are Timestral's own medians for the published (green) hours, stored exactly as computed at run time &mdash; no future data is ever fed back in (DE/SE3 prices beyond the +36h publication horizon are masked, also for the historical re-runs that seed calibration); every run re-runs from the current hour, so the dots always span the full green region; the chart shows <b>now and forward only</b> (no sliding into the past). The last run and the weather are <b>cached on-device</b> (weather is refetched only when the cache is &gt;1h old, and never just because you changed the horizon/model): on reopen the cached forecast + dots are shown at once with a <b>CACHED</b> badge on the chart (red <b>STALE</b> when the run predates the newest published hour — the auto-run then refreshes it), then the auto-run refreshes them under an <b>UPDATING…</b> badge; the data line under ABOUT shows the price source and the weather-cache age; the cream dashed <b>baseline</b> is the naive reference "tomorrow repeats today's hourly pattern", shown so you can see what the AI adds. Zoom the chart with the <b>+ / − / 1×</b> buttons next to the zone picker, by pinching, or by dragging sideways — labels grow and re-step (down to 1h) as you zoom; tap a point for exact values. The green shaded <b>EV window</b> is the cheapest contiguous 4/6/8h charge run from now; the grid below lists every hour in kr/kWh with its q10–q90 range.</p>
             <p><b>Accuracy</b> (DK2 backtests, MAE as % of mean price): full-year 28M: h24 <b>4.0%</b>, h48 8.7%, h72 12.3%; 7-month 7-day run with the ridge fill: day1 6.3% → day2 16.0% → day3 27.7% → day7 26.9% (naive baseline 28–51%). With the fine-tuned 28M (ft1k, shipped) on a spike-heavy Jun–Dec 2026 walk-forward window (35 origins, raw checkpoint scored on the same origins): day1 <b>23.3%</b> → day7 25.8%, overall <b>25.2% vs 33.7% raw</b> (naive 27.6%), spike-hour capture 37.6→<b>46.6%</b>. For reference, published competitors land at ~19–25% (elforbrug.nu) and 15–22% (elpriser.dk; their day-1 is scored pre-auction) from day 1. The largest remaining errors are wind-gust hours beyond +36h. Negative prices (92% of them occur in hours with wind >15 m/s) are forecastable — the ONNX export is not clamped at 0.</p>
+            <p><b>PRECISION</b> (top-right button): every stored prediction is kept in localStorage with its hours-ahead; once the real price posts, its % error is scored. The panel plots the % error trace over the whole prediction window, colored by hours-ahead, per checkpoint (5M/28M switch); the running average also shows as <b>AVG ERR</b> in the HUD bar.</p>
             <p class="dim">Sources: prices &amp; fees — <a href="https://www.energidataservice.dk/tso-electricity/DayAheadPrices">Energi Data Service (Energinet)</a>, DayAheadPrices (day-ahead, published daily ~13:00 CET) + DatahubPricelist (Energinet GLN 5790000432752; N1 5790001089030 DK2; TREFOR 5790000392261 DK1); weather — <a href="https://open-meteo.com/">Open-Meteo</a>; model — <a href="https://docs.mistral.ai/models/timestral-1-0-28m">Mistral Timestral 1.0</a>, ONNX-exported and bundled in <b>elspot-dk2-android/</b>; snapshots refreshed every 30 min by a GitHub Actions workflow. Full docs: <a href="README.md">README.md</a>.</p>
             <p id="weatherLine" class="dim" style="margin-top:0.6rem"></p>
             <p id="feesLine" class="dim" style="margin-top:0.3rem"></p>
@@ -545,8 +581,40 @@
             return { maePct: sum / n / (asum / n) * 100, n: n };
         }
 
-        // current-hour price for the HUD: nearest history point to the current hour ->
-        // { hourDk, spotKwh, allInKwh } (all-in = spot + fees + VAT; equals spot when fees off/unknown)
+        // precision: matured stored predictions (posted actual exists) -> per-point % error vs actual,
+        // tagged with hours-ahead (h+1) and horizon bucket; medD (displayed median) when present.
+        // modelSize filters the per-checkpoint store ("5M"/"28M"); legacy entries without m count as current.
+        function precisionPoints(preds, actMap, modelSize) {
+            var out = [];
+            (predsForModel(preds, modelSize) || []).forEach(function (p) {
+                var a = actMap[p.t];
+                if (a == null || !isFinite(a) || !isFinite(p.med)) return;
+                var m = p.medD != null && isFinite(p.medD) ? p.medD : p.med;
+                out.push({
+                    t: p.t, h: p.h + 1, bucket: horizonBucket(p.h),
+                    errPct: Math.abs(m - a) / Math.max(Math.abs(a), 1e-9) * 100
+                });
+            });
+            out.sort(function (a, b) { return a.t - b.t; });
+            return out;
+        }
+
+        // average % error over all matured points + per-horizon-bucket averages
+        function precisionSummary(points) {
+            if (!points || !points.length) return null;
+            var sum = 0, byBucket = {};
+            points.forEach(function (p) {
+                sum += p.errPct;
+                var b = byBucket[p.bucket] || (byBucket[p.bucket] = { s: 0, n: 0 });
+                b.s += p.errPct; b.n++;
+            });
+            var buckets = {};
+            Object.keys(byBucket).forEach(function (k) { buckets[k] = byBucket[k].s / byBucket[k].n; });
+            return { avgPct: sum / points.length, n: points.length, byBucket: buckets };
+        }
+
+        // current-hour all-in price for the HUD: nearest history point to the current hour ->
+        // { hourDk, allInKwh } (all-in = spot + fees + VAT; equals spot when fees off/unknown)
         function currentPriceBoxes(history, tariffs, showFees, nowMs) {
             if (!history || !history.length) return null;
             var hourMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS;
@@ -561,8 +629,7 @@
             var allIn = fee == null ? best.price : allInDkkMwh(best.price, fee);
             return {
                 hourDk: dkLabel(best.utc),
-                spotKwh: fmtKwh(best.price), // fmtKwh takes DKK/MWh -> kr/kWh
-                allInKwh: fmtKwh(allIn)
+                allInKwh: fmtKwh(allIn) // fmtKwh takes DKK/MWh -> kr/kWh
             };
         }
 
@@ -942,6 +1009,8 @@
             pastForecastSeries: pastForecastSeries,
             fcMaePct: fcMaePct,
             fcMaeBucket: fcMaeBucket,
+            precisionPoints: precisionPoints,
+            precisionSummary: precisionSummary,
             K_BUCKETS: K_BUCKETS,
             clampView: clampView,
             zoomView: zoomView,
@@ -1112,10 +1181,62 @@
             state.history.forEach(function (p) { histMapS[p.utc.getTime()] = p.price; });
             var m48 = fcMaeBucket(predsForModel(loadPreds(), document.getElementById("modelSize").value), histMapS, 48);
             if (m48 && m48.n >= 4) items.push(["MAE 48H", m48.maePct.toFixed(1) + "% \u00b7 n=" + m48.n, "#FF9AD5"]);
+            var modelNow = document.getElementById("modelSize").value;
+            var prec = precisionSummary(precisionPoints(loadPreds(), histMapS, modelNow));
+            if (prec) items.push(["AVG ERR " + modelNow, prec.avgPct.toFixed(1) + "% \u00b7 n=" + prec.n, "#FF9AD5"]);
             document.getElementById("stats").innerHTML = items.map(function (it) {
                 return '<div class="stat-item"><div class="stat-value" style="color:' + it[2] + '">' + it[1] +
                     '</div><div class="stat-label">' + it[0] + "</div></div>";
             }).join("");
+        }
+
+        var PREC_BUCKET_COLORS = { 24: "#8CFF6B", 48: "#FFD166", 72: "#FF9AD5", 96: "#C792EA", 120: "#7AD7FF", 144: "#FF8A5C", 168: "#F5F0E1" };
+
+        function renderPrecision() {
+            var svg = document.getElementById("precisionChart");
+            if (!svg) return;
+            var model = state.precModel || document.getElementById("modelSize").value || "28M";
+            state.precModel = model;
+            document.getElementById("precModel5M").classList.toggle("active", model === "5M");
+            document.getElementById("precModel28M").classList.toggle("active", model === "28M");
+            var histMap = {};
+            state.history.forEach(function (p) { histMap[p.utc.getTime()] = p.price; });
+            var pts = precisionPoints(loadPreds(), histMap, model);
+            var sum = precisionSummary(pts);
+            var sumEl = document.getElementById("precisionSummary");
+            if (!pts.length) {
+                svg.innerHTML = "";
+                sumEl.textContent = "no scored predictions yet for " + model + " \u2014 run the forecast, then wait for prices to post";
+                return;
+            }
+            var bucketTxt = K_BUCKETS.filter(function (H) { return sum.byBucket[H] != null; })
+                .map(function (H) { return H + "h " + sum.byBucket[H].toFixed(1) + "%"; }).join(" \u00b7 ");
+            sumEl.textContent = model + " avg " + sum.avgPct.toFixed(1) + "% \u00b7 n=" + sum.n + (bucketTxt ? " \u00b7 " + bucketTxt : "");
+            var W = 760, H = 300, padL = 52, padR = 14, padT = 12, padB = 30;
+            var t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+            if (t1 <= t0) t1 = t0 + HOUR_MS;
+            var yMax = Math.max(10, Math.ceil(Math.max.apply(null, pts.map(function (p) { return p.errPct; })) / 10) * 10);
+            function X(t) { return padL + (t - t0) / (t1 - t0) * (W - padL - padR); }
+            function Y(e) { return H - padB - e / yMax * (H - padT - padB); }
+            var s = "";
+            [0, 0.5, 1].forEach(function (f) {
+                var y = Y(yMax * f);
+                s += '<line class="grid" x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '"/>';
+                s += '<text class="axis" x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + Math.round(yMax * f) + "%</text>";
+            });
+            for (var i = 0; i <= 6; i++) {
+                var t = t0 + (t1 - t0) * i / 6, x = X(t);
+                s += '<line class="grid" x1="' + x + '" y1="' + padT + '" x2="' + x + '" y2="' + (H - padB) + '"/>';
+                s += '<text class="axis" x="' + x + '" y="' + (H - padB + 18) + '" text-anchor="middle">' + dkShort(utcHourKey(new Date(t))) + "</text>";
+            }
+            s += '<line class="avg" x1="' + padL + '" y1="' + Y(sum.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum.avgPct) + '"/>';
+            s += '<polyline class="trace" points="' + pts.map(function (p) { return X(p.t).toFixed(1) + "," + Y(p.errPct).toFixed(1); }).join(" ") + '"/>';
+            pts.forEach(function (p) {
+                s += '<circle cx="' + X(p.t).toFixed(1) + '" cy="' + Y(p.errPct).toFixed(1) + '" r="4" fill="' +
+                    (PREC_BUCKET_COLORS[p.bucket] || "#F5F0E1") + '"><title>' + dkShort(utcHourKey(new Date(p.t))) +
+                    " \u00b7 +" + p.h + "h \u00b7 " + p.errPct.toFixed(1) + "%</title></circle>";
+            });
+            svg.innerHTML = s;
         }
 
         function renderChart() {
@@ -1960,6 +2081,13 @@
                 panel.hidden = !panel.hidden;
                 this.textContent = panel.hidden ? "? ABOUT" : "× CLOSE";
             });
+            document.getElementById("precisionBtn").addEventListener("click", function () {
+                var panel = document.getElementById("precisionPanel");
+                panel.hidden = !panel.hidden;
+                if (!panel.hidden) renderPrecision();
+            });
+            document.getElementById("precModel5M").addEventListener("click", function () { state.precModel = "5M"; renderPrecision(); });
+            document.getElementById("precModel28M").addEventListener("click", function () { state.precModel = "28M"; renderPrecision(); });
             var zoneSel = document.getElementById("zone");
             try { state.zone = localStorage.getItem("elspot_zone") || "DK2"; } catch (e) {}
             if (!ZONES[state.zone]) state.zone = "DK2";

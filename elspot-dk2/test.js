@@ -379,6 +379,28 @@ check("fcMaeBucket 48h uses medD and bucket filter", m48 && close(m48.maePct, 5,
 check("fcMaeBucket null without actuals", Core.fcMaeBucket([{ h: 30, t: 1, med: 1, q10: 0, q90: 2 }], {}, 48) === null);
 check("fcMaeBucket null on empty", Core.fcMaeBucket([], actMap48, 48) === null);
 
+// precisionPoints / precisionSummary: % error vs posted actuals, hours-ahead tag, per-model filter
+{
+    const preds = [
+        { h: 0, t: 1000, med: 110, medD: 108, m: "28M" },   // actual 100 -> err 8%
+        { h: 23, t: 2000, med: 90, medD: 90, m: "28M" },     // actual 100 -> err 10%, bucket 24
+        { h: 30, t: 3000, med: 130, m: "28M" },              // actual 100 -> err 30% (medD fallback), bucket 48
+        { h: 5, t: 4000, med: 50, m: "5M" },                 // other model -> excluded for 28M
+        { h: 2, t: 5000, med: 100, m: "28M" }                // no actual -> excluded
+    ];
+    const act = { 1000: 100, 2000: 100, 3000: 100, 4000: 100 };
+    const pts28 = Core.precisionPoints(preds, act, "28M");
+    check("precisionPoints filters model + matured, h = h+1", pts28.length === 3 && pts28[0].h === 1 && pts28[2].h === 31);
+    check("precisionPoints errPct uses medD when present", close(pts28[0].errPct, 8, 1e-9) && close(pts28[1].errPct, 10, 1e-9) && close(pts28[2].errPct, 30, 1e-9));
+    check("precisionPoints bucket by horizon", pts28[0].bucket === 24 && pts28[1].bucket === 24 && pts28[2].bucket === 48);
+    const pts5 = Core.precisionPoints(preds, act, "5M");
+    check("precisionPoints per-model switch (5M)", pts5.length === 1 && close(pts5[0].errPct, 50, 1e-9));
+    const sum = Core.precisionSummary(pts28);
+    check("precisionSummary avg + per-bucket", sum && sum.n === 3 && close(sum.avgPct, 16, 1e-9) && close(sum.byBucket[24], 9, 1e-9) && close(sum.byBucket[48], 30, 1e-9));
+    check("precisionSummary null on empty", Core.precisionSummary([]) === null);
+    check("precisionPoints sorted by t", pts28[0].t < pts28[1].t && pts28[1].t < pts28[2].t);
+}
+
 // currentPriceBoxes: current-hour spot + all-in boxes for the HUD
 const histNow = [
     { utc: new Date(Date.UTC(2026, 10, 27, 13)), price: 500 },
@@ -386,11 +408,11 @@ const histNow = [
 ];
 const nowH = Date.UTC(2026, 10, 27, 14, 20); // current hour = 14:00 UTC = 15:00 DK (CET)
 const cpb = Core.currentPriceBoxes(histNow, Core.DEFAULT_TARIFFS.DK2, true, nowH);
-check("currentPriceBoxes picks the current hour", cpb && cpb.hourDk === "2026-11-27 15:00" && cpb.spotKwh === "0.70");
+check("currentPriceBoxes picks the current hour (all-in only, no spot box)", cpb && cpb.hourDk === "2026-11-27 15:00" && cpb.spotKwh === undefined);
 const feeNow = Core.feeKwhAt(Core.DEFAULT_TARIFFS.DK2, Date.UTC(2026, 10, 27, 14));
 check("currentPriceBoxes all-in = spot+fees+VAT", cpb && close(parseFloat(cpb.allInKwh), Core.allInDkkMwh(700, feeNow) / 1000, 0.005));
 const cpbSpot = Core.currentPriceBoxes(histNow, null, false, nowH);
-check("currentPriceBoxes all-in == spot when fees off", cpbSpot && cpbSpot.allInKwh === cpbSpot.spotKwh && cpbSpot.spotKwh === "0.70");
+check("currentPriceBoxes all-in == spot when fees off", cpbSpot && cpbSpot.allInKwh === "0.70");
 check("currentPriceBoxes null when no history", Core.currentPriceBoxes([], null, true, nowH) === null);
 check("currentPriceBoxes null when hour too far", Core.currentPriceBoxes(histNow, null, true, Date.UTC(2026, 10, 30)) === null);
 const biased = Array.from({length: 20}, (_, i) => ({ med: 100 + i, act: 90 + i })); // med-act = +10 always
