@@ -32,6 +32,12 @@ public class ElspotCarAppService extends CarAppService {
 
     @NonNull
     @Override
+    public androidx.car.app.HostValidator createHostValidator() {
+        return androidx.car.app.HostValidator.ALLOW_ALL_HOSTS;
+    }
+
+    @NonNull
+    @Override
     public Session onCreateSession() {
         return new Session() {
             @NonNull
@@ -55,28 +61,28 @@ public class ElspotCarAppService extends CarAppService {
             if (snap == null) {
                 rows.add(new Row.Builder()
                         .setTitle("Open elspot on the phone first")
-                        .setText("Prices and forecast load there, then appear here")
+                        .addText("Prices and forecast load there, then appear here")
                         .build());
             } else {
                 try {
                     if (snap.has("now")) {
                         rows.add(new Row.Builder().setTitle("NOW (" + snap.optString("zone", "") + ")")
-                                .setText(snap.optString("now")).build());
+                                .addText(snap.optString("now")).build());
                     }
                     if (snap.has("avgErr")) {
                         rows.add(new Row.Builder().setTitle("AVG FORECAST ERROR")
-                                .setText(snap.optString("avgErr")).build());
+                                .addText(snap.optString("avgErr")).build());
                     }
                     if (snap.has("cheapest")) {
                         rows.add(new Row.Builder().setTitle("CHEAPEST HOUR")
-                                .setText(snap.optString("cheapest")).build());
+                                .addText(snap.optString("cheapest")).build());
                     }
                     JSONArray hours = snap.optJSONArray("hours");
                     if (hours != null) {
                         for (int i = 0; i < Math.min(hours.length(), 10); i++) {
                             JSONObject h = hours.getJSONObject(i);
                             rows.add(new Row.Builder().setTitle(h.optString("dk"))
-                                    .setText(h.optString("v") + " kr/kWh").build());
+                                    .addText(h.optString("v") + " kr/kWh").build());
                         }
                     }
                 } catch (Exception ignored) {
