@@ -77,6 +77,7 @@
         .legend .l-pb168::before { background: #F5F0E1; }
         .legend .l-pavg::before { background: repeating-linear-gradient(90deg, #FF9AD5 0 6px, transparent 6px 10px); }
         #precisionPanel .btn-alt.active { outline: 3px solid var(--m-orange); }
+        #precisionPanel .legend { color: var(--ink); }
         #aboutPanel p { font-size: 1.15rem; line-height: 1.5; margin: 0.7rem 0; }
         .logo-m { width: 96px; height: 96px; shape-rendering: crispEdges; filter: drop-shadow(5px 5px 0 rgba(0,0,0,0.8)); animation: bob 1.6s steps(2, jump-none) infinite; }
         @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
@@ -271,8 +272,8 @@
                 <button id="precModel5M" class="btn-alt">5M</button>
                 <button id="precModel28M" class="btn-alt">28M</button>
                 <span class="zoom-ctl" title="Zoom the precision chart: +/\u2212, wheel, or drag sideways">
-                    <button id="precZoomOut" class="btn-alt zoom-btn" title="Zoom out">\u2212</button>
-                    <button id="precZoomReset" class="btn-alt zoom-btn" title="Reset zoom (fit all)">1\u00d7</button>
+                    <button id="precZoomOut" class="btn-alt zoom-btn" title="Zoom out">-</button>
+                    <button id="precZoomReset" class="btn-alt zoom-btn" title="Reset zoom (fit all)">1x</button>
                     <button id="precZoomIn" class="btn-alt zoom-btn" title="Zoom in">+</button>
                 </span>
                 <span id="precisionSummary" class="dim"></span>
