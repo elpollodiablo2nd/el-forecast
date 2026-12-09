@@ -32,8 +32,8 @@ public class ElspotCarAppService extends CarAppService {
 
     @NonNull
     @Override
-    public androidx.car.app.HostValidator createHostValidator() {
-        return androidx.car.app.HostValidator.ALLOW_ALL_HOSTS;
+    public androidx.car.app.validation.HostValidator createHostValidator() {
+        return androidx.car.app.validation.HostValidator.ALLOW_ALL_HOSTS;
     }
 
     @NonNull
