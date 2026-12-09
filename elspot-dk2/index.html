@@ -625,7 +625,9 @@
             if (!points || !points.length) return 10;
             var errs = points.map(function (p) { return p.errPct; }).sort(function (a, b) { return a - b; });
             var p95 = errs[Math.min(errs.length - 1, Math.floor(errs.length * 0.95))];
-            return Math.max(10, Math.ceil(Math.max(p95, 10) / 10) * 10);
+            var v = Math.max(p95, 10), pow = Math.pow(10, Math.floor(Math.log10(v))), m = v / pow;
+            var nice = m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10; // nice ceiling 1/2/2.5/5 x 10^n
+            return nice * pow;
         }
 
         // current-hour all-in price for the HUD: nearest history point to the current hour ->
@@ -1239,11 +1241,11 @@
             function X(t) { return padL + (t - t0) / (t1 - t0) * (W - padL - padR); }
             function Y(e) { return Math.max(padT, H - padB - Math.min(e, yMax) / yMax * (H - padT - padB)); }
             var s = "";
-            [0, 0.5, 1].forEach(function (f) {
-                var y = H - padB - yMax * f / yMax * (H - padT - padB);
+            for (var yi = 0; yi <= 4; yi++) { // 5 gridlines, round labeled values 0..yMax
+                var yv = yMax * yi / 4, y = H - padB - yv / yMax * (H - padT - padB);
                 s += '<line class="grid" x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '"/>';
-                s += '<text class="axis" x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + Math.round(yMax * f) + "%</text>";
-            });
+                s += '<text class="axis" x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + (yMax % 1 ? yv.toFixed(1) : yv) + "%</text>";
+            }
             for (var i = 0; i <= 6; i++) {
                 var t = t0 + (t1 - t0) * i / 6, x = X(t);
                 s += '<line class="grid" x1="' + x + '" y1="' + padT + '" x2="' + x + '" y2="' + (H - padB) + '"/>';

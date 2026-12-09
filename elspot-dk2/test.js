@@ -409,6 +409,10 @@ check("fcMaeBucket null on empty", Core.fcMaeBucket([], actMap48, 48) === null);
     const pts2 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, errPct: 42 }));
     check("precisionYMax scales to real data", Core.precisionYMax(pts2) === 50);
     check("precisionYMax empty -> floor 10", Core.precisionYMax([]) === 10);
+    const pts3 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, errPct: 230 }));
+    check("precisionYMax nice ceiling for large values", Core.precisionYMax(pts3) === 250);
+    const pts4 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, errPct: 12 }));
+    check("precisionYMax nice ceiling mid-range", Core.precisionYMax(pts4) === 20);
 }
 
 // currentPriceBoxes: current-hour spot + all-in boxes for the HUD
