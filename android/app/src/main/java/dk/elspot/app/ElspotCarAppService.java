@@ -83,8 +83,9 @@ public class ElspotCarAppService extends CarAppService {
                     rows.add(new Row.Builder().setTitle("No data").build());
                 }
             }
-            Pane pane = new Pane.Builder().addRow(rows.get(0))
-                    .addRow(rows.subList(1, rows.size()).toArray(new Row[0])).build();
+            Pane.Builder pb = new Pane.Builder();
+            for (Row r : rows) pb.addRow(r);
+            Pane pane = pb.build();
             return new PaneTemplate.Builder(pane)
                     .setTitle("elspot " + (snap != null ? snap.optString("zone", "") : ""))
                     .setHeaderAction(Action.APP_ICON)
