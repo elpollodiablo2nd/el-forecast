@@ -620,11 +620,11 @@
 
         // y-axis scale for the precision chart: 95th-percentile based so one huge outlier
         // does not flatten the rest of the trace (floor 10%)
-        function precisionYMax(points) {
+        function precisionYMax(points, mult) {
             if (!points || !points.length) return 10;
             var errs = points.map(function (p) { return p.errPct; }).sort(function (a, b) { return a - b; });
             var p95 = errs[Math.min(errs.length - 1, Math.floor(errs.length * 0.95))];
-            var v = Math.max(p95, 10), pow = Math.pow(10, Math.floor(Math.log10(v))), m = v / pow;
+            var v = Math.max(p95 * (mult || 1), 10), pow = Math.pow(10, Math.floor(Math.log10(v))), m = v / pow;
             var nice = m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10; // nice ceiling 1/2/2.5/5 x 10^n
             return nice * pow;
         }
@@ -1236,7 +1236,10 @@
                                     : { start: t0f, span: t1f - t0f };
             state.precView = vw;
             var t0 = vw.start, t1 = vw.start + vw.span;
-            var yMax = precisionYMax(pts); // outlier-capped; points above are clamped to the top edge
+            var zoomed = vw.span < (t1f - t0f) - 1;
+            var vis = pts.filter(function (p) { return p.t >= t0 - HOUR_MS && p.t <= t1 + HOUR_MS; });
+            // zoomed in: rescale y to the visible window with ~2x headroom over its p95; full view: global p95
+            var yMax = zoomed ? precisionYMax(vis, 2) : precisionYMax(pts); // points above are clamped to the top edge
             function X(t) { return padL + (t - t0) / (t1 - t0) * (W - padL - padR); }
             function Y(e) { return Math.max(padT, H - padB - Math.min(e, yMax) / yMax * (H - padT - padB)); }
             var s = "";
@@ -1252,7 +1255,6 @@
             }
             s += '<line class="avg" x1="' + padL + '" y1="' + Y(sum.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum.avgPct) + '"/>';
             if (sum5) s += '<line class="avg5" x1="' + padL + '" y1="' + Y(sum5.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum5.avgPct) + '"><title>5M avg ' + sum5.avgPct.toFixed(1) + "%</title></line>";
-            var vis = pts.filter(function (p) { return p.t >= t0 - HOUR_MS && p.t <= t1 + HOUR_MS; });
             s += '<polyline class="trace" points="' + vis.map(function (p) { return X(p.t).toFixed(1) + "," + Y(p.errPct).toFixed(1); }).join(" ") + '"/>';
             vis.forEach(function (p) {
                 s += '<circle cx="' + X(p.t).toFixed(1) + '" cy="' + Y(p.errPct).toFixed(1) + '" r="4" fill="' +
