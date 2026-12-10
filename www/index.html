@@ -338,7 +338,6 @@
                     <button id="zoomIn" class="btn-alt zoom-btn" title="Zoom chart in">+</button>
                 </span>
                 <select id="modelSize" class="pixel" title="Timestral checkpoint">
-                    <option value="5M">5M (fast)</option>
                     <option value="28M" selected>28M (accurate)</option>
                 </select>
                 <select id="horizon" class="pixel" title="Forecast horizon (up to 7 days)">
@@ -1939,25 +1938,47 @@
                 var cal = calibrationFactors(modelSize);
                 var kByBucket = cal.k, biasByBucket = cal.bias;
                 var forecast = [], preds = loadPreds();
-                for (var i = 0; i < horizon; i++) {
+                for (var i = 0; i < ONNX_H; i++) { // full 168h window always computed + stored; display slices to `horizon`
                     var t = new Date(last.getTime() + (i + 1) * HOUR_MS);
                     var cal = applyCalibration(q[i * ONNX_Q + ONNX_MED_I], q[i * ONNX_Q + ONNX_Q10_I], q[i * ONNX_Q + ONNX_Q90_I],
                         kByBucket[horizonBucket(i)], biasByBucket[horizonBucket(i)] || 0);
                     var med = cal.med, band = [cal.q10, cal.q90];
-                    forecast.push({
-                        hour_utc: utcHourKey(t) + ":00",
-                        hour_dk: dkLabel(t),
-                        median: med,
-                        q10: band[0],
-                        q90: band[1],
-                        lag1: lag1[i]
-                    });
+                    if (i < horizon) {
+                        forecast.push({
+                            hour_utc: utcHourKey(t) + ":00",
+                            hour_dk: dkLabel(t),
+                            median: med,
+                            q10: band[0],
+                            q90: band[1],
+                            lag1: lag1[i]
+                        });
+                    }
                     preds.push({ h: i, t: t.getTime(), med: q[i * ONNX_Q + ONNX_MED_I],
                                  q10: q[i * ONNX_Q + ONNX_Q10_I], q90: q[i * ONNX_Q + ONNX_Q90_I],
                                  medD: med, m: modelSize }); // RAW med/q10/q90 -> calibration; medD = displayed (calibrated) median; m = model tag
                 }
                 (res.vpreds || []).forEach(function (p) { preds.push(p); }); // now-origin run -> trace spans the whole green region
                 savePreds(preds);
+                if (modelSize === "28M") { // 5M baseline fixpoints, best-effort, fire-and-forget
+                    getOnnxSession("5M").then(function (s5) {
+                        var wcache = loadWeatherCache(state.zone) || { dk: {}, de: {} };
+                        var inp5 = buildOnnxInputs(state.history, wcache.dk, state.neighborMap, wcache.de);
+                        return s5.run({
+                            context: new ort.Tensor("float32", inp5.context, [1, 1, ONNX_T]),
+                            known_covariates: new ort.Tensor("float32", inp5.known, [1, ONNX_C, ONNX_T + ONNX_H])
+                        });
+                    }).then(function (out5) {
+                        var q5 = out5.quantiles.data, p5 = loadPreds();
+                        for (var j = 0; j < ONNX_H; j++) {
+                            var t5 = new Date(last.getTime() + (j + 1) * HOUR_MS);
+                            p5.push({ h: j, t: t5.getTime(), med: q5[j * ONNX_Q + ONNX_MED_I],
+                                       q10: q5[j * ONNX_Q + ONNX_Q10_I], q90: q5[j * ONNX_Q + ONNX_Q90_I],
+                                       medD: q5[j * ONNX_Q + ONNX_MED_I], m: "5M" });
+                        }
+                        savePreds(p5);
+                        try { if (!document.getElementById("precisionPanel").hidden) renderPrecision(); } catch (e2) {}
+                    }).catch(function () { /* 5M baseline is best-effort */ });
+                }
                 saveRunCache(state.zone, { at: Date.now(), modelSize: modelSize, horizon: horizon, forecast: forecast });
                 state.cachedRunAt = null; // the fresh run is now the cached one
                 state.forecast = forecast;
