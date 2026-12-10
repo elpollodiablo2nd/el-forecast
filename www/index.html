@@ -76,6 +76,8 @@
         .legend .l-pb120::before { background: #7AD7FF; } .legend .l-pb144::before { background: #FF8A5C; }
         .legend .l-pb168::before { background: #F5F0E1; }
         .legend .l-pavg::before { background: repeating-linear-gradient(90deg, #FF9AD5 0 6px, transparent 6px 10px); }
+        .legend .l-pavg5::before { background: repeating-linear-gradient(90deg, #9AA0A6 0 4px, transparent 4px 8px); }
+        #precisionChart .avg5 { stroke: #9AA0A6; stroke-width: 3; stroke-dasharray: 2 6; }
         #precisionPanel .btn-alt.active { outline: 3px solid var(--m-orange); }
         #precisionPanel .legend { color: var(--ink); }
         #aboutPanel p { font-size: 1.15rem; line-height: 1.5; margin: 0.7rem 0; }
@@ -269,8 +271,6 @@
         <section class="card" id="precisionPanel" hidden>
             <h2>PRECISION · % ERROR VS POSTED PRICE</h2>
             <div class="controls" style="margin-bottom:0.4rem">
-                <button id="precModel5M" class="btn-alt">5M</button>
-                <button id="precModel28M" class="btn-alt">28M</button>
                 <span class="zoom-ctl" title="Zoom the precision chart: +/- buttons, wheel, or drag sideways">
                     <button id="precZoomOut" class="btn-alt zoom-btn" title="Zoom out">-</button>
                     <button id="precZoomReset" class="btn-alt zoom-btn" title="Reset zoom (fit all)">1x</button>
@@ -289,7 +289,8 @@
                 <span class="l-pb120">97-120h ahead</span>
                 <span class="l-pb144">121-144h ahead</span>
                 <span class="l-pb168">145-168h ahead</span>
-                <span class="l-pavg">avg err</span>
+                <span class="l-pavg">28M avg</span>
+                <span class="l-pavg5">5M avg (untrained)</span>
             </div>
         </section>
 
@@ -300,7 +301,7 @@
             <p><b>Data:</b> prices load automatically — live from Energinet (retries + Retry-After); if the network blocks it, the <b>Pages snapshot</b> (CI-refreshed every 30 min, Nord Pool fallback), then the local cache (freshest wins), then the snapshot bundled in the APK. The banner always names the source; <b>LOAD PRICES</b> forces a live retry. With <b>INCL. FEES+VAT</b> ticked, prices include the mandatory fees — Energinet transmission + system tariff + elafgift, the DSO Nettarif C of your zone (N1 for DK2, TREFOR for DK1; seasonal changes automatic via ValidFrom/ValidTo) — plus 25% VAT: what you actually pay per kWh.</p>
             <p><b>A run:</b> in the Android app the forecast runs <b>automatically</b> — at launch once prices are loaded, and whenever you change the zone or horizon. It feeds the price history plus <b>covariates</b> to the model: weather at your zone (Open-Meteo), <b>DE/SE3 day-ahead prices</b> — the strongest signal (full-year backtest h24 MAE 16.5% → <b>4.0%</b>) — N-German weather, and hour-of-day/weekday encodings. DE/SE3 prices are published only to ~+36h; beyond that they are masked (NaN), exactly as in the fine-tuned model's training data. Output: the orange dashed <b>median</b> with a red <b>q10–q90 band</b>, recalibrated on-device from past forecast errors (conformal band width; day-1 level-bias correction) — on the first run the app re-runs the last ~10 days on-device to seed this immediately, then it updates itself daily. Horizons: <b>24–168h (7 days)</b>. The chart starts at the current hour (NOW): green = published day-ahead ahead of now, then the forecast. The <b>purple dots</b> are Timestral's own medians for the published (green) hours, stored exactly as computed at run time &mdash; no future data is ever fed back in (DE/SE3 prices beyond the +36h publication horizon are masked, also for the historical re-runs that seed calibration); every run re-runs from the current hour, so the dots always span the full green region; the chart shows <b>now and forward only</b> (no sliding into the past). The last run and the weather are <b>cached on-device</b> (weather is refetched only when the cache is &gt;1h old, and never just because you changed the horizon/model): on reopen the cached forecast + dots are shown at once with a <b>CACHED</b> badge on the chart (red <b>STALE</b> when the run predates the newest published hour — the auto-run then refreshes it), then the auto-run refreshes them under an <b>UPDATING…</b> badge; the data line under ABOUT shows the price source and the weather-cache age; the cream dashed <b>baseline</b> is the naive reference "tomorrow repeats today's hourly pattern", shown so you can see what the AI adds. Zoom the chart with the <b>+ / − / 1×</b> buttons next to the zone picker, by pinching, or by dragging sideways — labels grow and re-step (down to 1h) as you zoom; tap a point for exact values. The green shaded <b>EV window</b> is the cheapest contiguous 4/6/8h charge run from now; the grid below lists every hour in kr/kWh with its q10–q90 range.</p>
             <p><b>Accuracy</b> (DK2 backtests, MAE as % of mean price): full-year 28M: h24 <b>4.0%</b>, h48 8.7%, h72 12.3%; 7-month 7-day run with the ridge fill: day1 6.3% → day2 16.0% → day3 27.7% → day7 26.9% (naive baseline 28–51%). With the fine-tuned 28M (ft1k, shipped) on a spike-heavy Jun–Dec 2026 walk-forward window (35 origins, raw checkpoint scored on the same origins): day1 <b>23.3%</b> → day7 25.8%, overall <b>25.2% vs 33.7% raw</b> (naive 27.6%), spike-hour capture 37.6→<b>46.6%</b>. For reference, published competitors land at ~19–25% (elforbrug.nu) and 15–22% (elpriser.dk; their day-1 is scored pre-auction) from day 1. The largest remaining errors are wind-gust hours beyond +36h. Negative prices (92% of them occur in hours with wind >15 m/s) are forecastable — the ONNX export is not clamped at 0.</p>
-            <p><b>PRECISION</b> (top-right button): every stored prediction is kept in localStorage with its hours-ahead; once the real price posts, its % error is scored. The panel plots the % error trace over the whole prediction window, colored by hours-ahead, per checkpoint (5M/28M switch); the running average also shows as <b>AVG ERR</b> in the HUD bar.</p>
+            <p><b>PRECISION</b> (top-right button): every stored prediction is kept in localStorage with its hours-ahead; once the real price posts, its % error is scored. The panel plots the % error trace over the whole prediction window, colored by hours-ahead, with the untrained <b>5M</b> average drawn as a dashed reference line; the running 28M average also shows as <b>AVG ERR</b> in the HUD bar.</p>
             <p class="dim">Sources: prices &amp; fees — <a href="https://www.energidataservice.dk/tso-electricity/DayAheadPrices">Energi Data Service (Energinet)</a>, DayAheadPrices (day-ahead, published daily ~13:00 CET) + DatahubPricelist (Energinet GLN 5790000432752; N1 5790001089030 DK2; TREFOR 5790000392261 DK1); weather — <a href="https://open-meteo.com/">Open-Meteo</a>; model — <a href="https://docs.mistral.ai/models/timestral-1-0-28m">Mistral Timestral 1.0</a>, ONNX-exported and bundled in <b>elspot-dk2-android/</b>; snapshots refreshed every 30 min by a GitHub Actions workflow. Full docs: <a href="README.md">README.md</a>.</p>
             <p id="weatherLine" class="dim" style="margin-top:0.6rem"></p>
             <p id="feesLine" class="dim" style="margin-top:0.3rem"></p>
@@ -1209,14 +1210,12 @@
         function renderPrecision() {
             var svg = document.getElementById("precisionChart");
             if (!svg) return;
-            var model = state.precModel || MODEL_SIZE;
-            state.precModel = model;
-            document.getElementById("precModel5M").classList.toggle("active", model === "5M");
-            document.getElementById("precModel28M").classList.toggle("active", model === "28M");
+            var model = MODEL_SIZE; // user-facing model; the 5M baseline is drawn as a reference line
             var histMap = {};
             state.history.forEach(function (p) { histMap[p.utc.getTime()] = p.price; });
             var pts = precisionPoints(loadPreds(), histMap, model);
             var sum = precisionSummary(pts);
+            var sum5 = precisionSummary(precisionPoints(loadPreds(), histMap, "5M"));
             var sumEl = document.getElementById("precisionSummary");
             if (!pts.length) {
                 svg.innerHTML = "";
@@ -1226,7 +1225,9 @@
             }
             var bucketTxt = K_BUCKETS.filter(function (H) { return sum.byBucket[H] != null; })
                 .map(function (H) { return H + "h " + sum.byBucket[H].toFixed(1) + "%"; }).join(" \u00b7 ");
-            sumEl.textContent = model + " avg " + sum.avgPct.toFixed(1) + "% \u00b7 n=" + sum.n + (bucketTxt ? " \u00b7 " + bucketTxt : "");
+            sumEl.textContent = model + " avg " + sum.avgPct.toFixed(1) + "% \u00b7 n=" + sum.n +
+                (sum5 ? " \u00b7 5M avg " + sum5.avgPct.toFixed(1) + "% (n=" + sum5.n + ")" : "") +
+                (bucketTxt ? " \u00b7 " + bucketTxt : "");
             var W = 760, H = 300, padL = 52, padR = 14, padT = 12, padB = 30;
             var t0f = pts[0].t, t1f = pts[pts.length - 1].t;
             if (t1f <= t0f) t1f = t0f + HOUR_MS;
@@ -1250,6 +1251,7 @@
                 s += '<text class="axis" x="' + x + '" y="' + (H - padB + 18) + '" text-anchor="middle">' + dkShort(utcHourKey(new Date(t))) + "</text>";
             }
             s += '<line class="avg" x1="' + padL + '" y1="' + Y(sum.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum.avgPct) + '"/>';
+            if (sum5) s += '<line class="avg5" x1="' + padL + '" y1="' + Y(sum5.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum5.avgPct) + '"><title>5M avg ' + sum5.avgPct.toFixed(1) + "%</title></line>";
             var vis = pts.filter(function (p) { return p.t >= t0 - HOUR_MS && p.t <= t1 + HOUR_MS; });
             s += '<polyline class="trace" points="' + vis.map(function (p) { return X(p.t).toFixed(1) + "," + Y(p.errPct).toFixed(1); }).join(" ") + '"/>';
             vis.forEach(function (p) {
@@ -2131,8 +2133,6 @@
                 state.precView = zoomView(vw, r.t0, r.t1, CHART_MIN_SPAN_MS, factor);
                 renderPrecision();
             }
-            document.getElementById("precModel5M").addEventListener("click", function () { state.precModel = "5M"; state.precView = null; renderPrecision(); });
-            document.getElementById("precModel28M").addEventListener("click", function () { state.precModel = "28M"; state.precView = null; renderPrecision(); });
             document.getElementById("precZoomIn").addEventListener("click", function () { precZoom(1.5); });
             document.getElementById("precZoomOut").addEventListener("click", function () { precZoom(1 / 1.5); });
             document.getElementById("precZoomReset").addEventListener("click", function () { state.precView = null; renderPrecision(); });
