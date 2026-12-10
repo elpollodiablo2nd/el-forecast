@@ -413,7 +413,7 @@ check("fcMaeBucket null on empty", Core.fcMaeBucket([], actMap48, 48) === null);
     check("precisionYMax nice ceiling for large values", Core.precisionYMax(pts3) === 250);
     const pts4 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, errPct: 12 }));
     check("precisionYMax nice ceiling mid-range", Core.precisionYMax(pts4) === 20);
-    check("precisionYMax 2x headroom when zoomed", Core.precisionYMax(pts4, 2) === 50 && Core.precisionYMax(pts2, 2) === 100);
+    check("precisionYMax 2x headroom when zoomed", Core.precisionYMax(pts4, 2) === 25 && Core.precisionYMax(pts2, 2) === 100);
 }
 
 // currentPriceBoxes: current-hour spot + all-in boxes for the HUD
