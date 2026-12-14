@@ -67,7 +67,9 @@
         .about-btn { position: absolute; top: 0.2rem; right: 0.2rem; font-family: 'Press Start 2P', monospace; font-size: 0.6rem; padding: 0.45rem 0.8rem; }
         #precisionChart { width: 100%; height: auto; shape-rendering: crispEdges; display: block; }
         #precisionChart .grid { stroke: rgba(255, 250, 235, 0.25); stroke-width: 2; }
-        #precisionChart .axis { fill: var(--cream); font-size: 13px; font-family: monospace; }
+        #precisionChart .axis { fill: var(--cream); font-size: 18px; font-family: monospace; }
+        #precisionPanel .legend { font-size: 1.3rem; }
+        #precisionSummary { font-size: 1.25rem; }
         #precisionChart .trace { stroke: rgba(255, 250, 235, 0.45); stroke-width: 2; fill: none; }
         #precisionChart .avg { stroke: #FF9AD5; stroke-width: 3; stroke-dasharray: 8 6; }
         #precisionChart circle { stroke: #0B0714; stroke-width: 1.5; }
@@ -271,24 +273,19 @@
         <section class="card" id="precisionPanel" hidden>
             <h2>PRECISION · % ERROR VS POSTED PRICE</h2>
             <div class="controls" style="margin-bottom:0.4rem">
-                <span class="zoom-ctl" title="Zoom the precision chart: +/- buttons, wheel, or drag sideways">
-                    <button id="precZoomOut" class="btn-alt zoom-btn" title="Zoom out">-</button>
-                    <button id="precZoomReset" class="btn-alt zoom-btn" title="Reset zoom (fit all)">1x</button>
-                    <button id="precZoomIn" class="btn-alt zoom-btn" title="Zoom in">+</button>
-                </span>
                 <span id="precisionSummary" class="dim"></span>
             </div>
             <div class="screen">
                 <svg id="precisionChart" viewBox="0 0 760 300" role="img" aria-label="Prediction % error at each predicted hour"></svg>
             </div>
             <div class="legend">
-                <span class="l-pb24">1-24h ahead</span>
-                <span class="l-pb48">25-48h ahead</span>
-                <span class="l-pb72">49-72h ahead</span>
-                <span class="l-pb96">73-96h ahead</span>
-                <span class="l-pb120">97-120h ahead</span>
-                <span class="l-pb144">121-144h ahead</span>
-                <span class="l-pb168">145-168h ahead</span>
+                <span class="l-pb24">day 1</span>
+                <span class="l-pb48">day 2</span>
+                <span class="l-pb72">day 3</span>
+                <span class="l-pb96">day 4</span>
+                <span class="l-pb120">day 5</span>
+                <span class="l-pb144">day 6</span>
+                <span class="l-pb168">day 7</span>
                 <span class="l-pavg">28M avg</span>
                 <span class="l-pavg5">5M avg (untrained)</span>
             </div>
@@ -301,7 +298,7 @@
             <p><b>Data:</b> prices load automatically — live from Energinet (retries + Retry-After); if the network blocks it, the <b>Pages snapshot</b> (CI-refreshed every 30 min, Nord Pool fallback), then the local cache (freshest wins), then the snapshot bundled in the APK. The banner always names the source; <b>LOAD PRICES</b> forces a live retry. While the app is open it re-checks every 15 min and automatically loads newly published day-ahead hours, then refreshes the forecast. With <b>INCL. FEES+VAT</b> ticked, prices include the mandatory fees — Energinet transmission + system tariff + elafgift, the DSO Nettarif C of your zone (N1 for DK2, TREFOR for DK1; seasonal changes automatic via ValidFrom/ValidTo) — plus 25% VAT: what you actually pay per kWh.</p>
             <p><b>A run:</b> in the Android app the forecast runs <b>automatically</b> — at launch once prices are loaded, and whenever you change the zone or horizon. It feeds the price history plus <b>covariates</b> to the model: weather at your zone (Open-Meteo), <b>DE/SE3 day-ahead prices</b> — the strongest signal (full-year backtest h24 MAE 16.5% → <b>4.0%</b>) — N-German weather, and hour-of-day/weekday encodings. DE/SE3 prices are published only to ~+36h; beyond that they are masked (NaN), exactly as in the fine-tuned model's training data. Output: the orange dashed <b>median</b> with a red <b>q10–q90 band</b>, recalibrated on-device from past forecast errors (conformal band width; day-1 level-bias correction) — on the first run the app re-runs the last ~10 days on-device to seed this immediately, then it updates itself daily. Horizons: <b>24–168h (7 days)</b>. The chart starts at the current hour (NOW): green = published day-ahead ahead of now, then the forecast. The <b>purple dots</b> are Timestral's own medians for the published (green) hours, stored exactly as computed at run time &mdash; no future data is ever fed back in (DE/SE3 prices beyond the +36h publication horizon are masked, also for the historical re-runs that seed calibration); every run re-runs from the current hour, so the dots always span the full green region; the chart shows <b>now and forward only</b> (no sliding into the past). The last run and the weather are <b>cached on-device</b> (weather is refetched only when the cache is &gt;1h old, and never just because you changed the horizon/model): on reopen the cached forecast + dots are shown at once with a <b>CACHED</b> badge on the chart (red <b>STALE</b> when the run predates the newest published hour — the auto-run then refreshes it), then the auto-run refreshes them under an <b>UPDATING…</b> badge; the data line under ABOUT shows the price source and the weather-cache age; the cream dashed <b>baseline</b> is the naive reference "tomorrow repeats today's hourly pattern", shown so you can see what the AI adds. Zoom the chart with the <b>+ / − / 1×</b> buttons next to the zone picker, by pinching, or by dragging sideways — labels grow and re-step (down to 1h) as you zoom; tap a point for exact values. The green shaded <b>EV window</b> is the cheapest contiguous 4/6/8h charge run from now; the grid below lists every hour in kr/kWh with its q10–q90 range.</p>
             <p><b>Accuracy</b> (DK2 backtests, MAE as % of mean price): full-year 28M: h24 <b>4.0%</b>, h48 8.7%, h72 12.3%; 7-month 7-day run with the ridge fill: day1 6.3% → day2 16.0% → day3 27.7% → day7 26.9% (naive baseline 28–51%). With the fine-tuned 28M (ft1k, shipped) on a spike-heavy Jun–Dec 2026 walk-forward window (35 origins, raw checkpoint scored on the same origins): day1 <b>23.3%</b> → day7 25.8%, overall <b>25.2% vs 33.7% raw</b> (naive 27.6%), spike-hour capture 37.6→<b>46.6%</b>. For reference, published competitors land at ~19–25% (elforbrug.nu) and 15–22% (elpriser.dk; their day-1 is scored pre-auction) from day 1. The largest remaining errors are wind-gust hours beyond +36h. Negative prices (92% of them occur in hours with wind >15 m/s) are forecastable — the ONNX export is not clamped at 0.</p>
-            <p><b>PRECISION</b> (top-right button): every stored prediction is kept in localStorage with its hours-ahead; once the real price posts, its % error is scored. The panel shows a per-day bar chart of % error with one bar per time horizon (1-24h, 25-48h, ...), filling in as real prices post, with the untrained <b>5M</b> average as a dashed reference line; the running 28M average also shows as <b>AVG ERR</b> in the HUD bar.</p>
+            <p><b>PRECISION</b> (top-right button): every stored prediction is kept in localStorage with its hours-ahead; once the real price posts, its % error is scored. The panel shows one bar per forecast day (day 1 \u2026 day 7 ahead), aggregating every stored prediction made at that distance, with the untrained <b>5M</b> average as a dashed reference line; the running 28M average also shows as <b>AVG ERR</b> in the HUD bar.</p>
             <p class="dim">Sources: prices &amp; fees — <a href="https://www.energidataservice.dk/tso-electricity/DayAheadPrices">Energi Data Service (Energinet)</a>, DayAheadPrices (day-ahead, published daily ~13:00 CET) + DatahubPricelist (Energinet GLN 5790000432752; N1 5790001089030 DK2; TREFOR 5790000392261 DK1); weather — <a href="https://open-meteo.com/">Open-Meteo</a>; model — <a href="https://docs.mistral.ai/models/timestral-1-0-28m">Mistral Timestral 1.0</a>, ONNX-exported and bundled in <b>elspot-dk2-android/</b>; snapshots refreshed every 30 min by a GitHub Actions workflow. Full docs: <a href="README.md">README.md</a>.</p>
             <p id="weatherLine" class="dim" style="margin-top:0.6rem"></p>
             <p id="feesLine" class="dim" style="margin-top:0.3rem"></p>
@@ -629,26 +626,6 @@
             return nice * pow;
         }
 
-        // group matured precision points into DK calendar days; each day carries its mean
-        // % error plus per-horizon-bucket averages (bar segments stack to the day mean)
-        function precisionByDay(points) {
-            var byDay = {};
-            (points || []).forEach(function (p) {
-                var dk = dkLabel(new Date(p.t)).slice(0, 10); // "YYYY-MM-DD" DK date
-                var d = byDay[dk] || (byDay[dk] = { day: dk, t: p.t, sum: 0, n: 0, byBucket: {} });
-                if (p.t < d.t) d.t = p.t;
-                d.sum += p.errPct; d.n++;
-                var b = d.byBucket[p.bucket] || (d.byBucket[p.bucket] = { s: 0, n: 0 });
-                b.s += p.errPct; b.n++;
-            });
-            return Object.keys(byDay).sort().map(function (k) {
-                var d = byDay[k], buckets = {};
-                Object.keys(d.byBucket).forEach(function (b) {
-                    buckets[b] = { avgPct: d.byBucket[b].s / d.byBucket[b].n, n: d.byBucket[b].n };
-                });
-                return { day: d.day, t: d.t, avgPct: d.sum / d.n, n: d.n, byBucket: buckets };
-            });
-        }
 
         // current-hour all-in price for the HUD: nearest history point to the current hour ->
         // { hourDk, allInKwh } (all-in = spot + fees + VAT; equals spot when fees off/unknown)
@@ -1049,7 +1026,6 @@
             precisionPoints: precisionPoints,
             precisionSummary: precisionSummary,
             precisionYMax: precisionYMax,
-            precisionByDay: precisionByDay,
             K_BUCKETS: K_BUCKETS,
             clampView: clampView,
             zoomView: zoomView,
@@ -1242,59 +1218,36 @@
             if (!pts.length) {
                 svg.innerHTML = "";
                 sumEl.textContent = "no scored predictions yet for " + model + " \u2014 run the forecast, then wait for prices to post";
-                state.precRange = null;
                 return;
             }
             var bucketTxt = K_BUCKETS.filter(function (H) { return sum.byBucket[H] != null; })
-                .map(function (H) { return H + "h " + sum.byBucket[H].toFixed(1) + "%"; }).join(" \u00b7 ");
+                .map(function (H) { return "day " + (H / 24) + " " + sum.byBucket[H].toFixed(1) + "%"; }).join(" \u00b7 ");
             sumEl.textContent = model + " avg " + sum.avgPct.toFixed(1) + "% \u00b7 n=" + sum.n +
                 (sum5 ? " \u00b7 5M avg " + sum5.avgPct.toFixed(1) + "% (n=" + sum5.n + ")" : "") +
                 (bucketTxt ? " \u00b7 " + bucketTxt : "");
-            var W = 760, H = 300, padL = 52, padR = 14, padT = 12, padB = 30;
-            var t0f = pts[0].t, t1f = pts[pts.length - 1].t;
-            if (t1f <= t0f) t1f = t0f + HOUR_MS;
-            state.precRange = { t0: t0f, t1: t1f };
-            var vw = state.precView ? clampView(state.precView, t0f, t1f, CHART_MIN_SPAN_MS)
-                                    : { start: t0f, span: t1f - t0f };
-            state.precView = vw;
-            var t0 = vw.start, t1 = vw.start + vw.span;
-            var zoomed = vw.span < (t1f - t0f) - 1;
-            var vis = pts.filter(function (p) { return p.t >= t0 - HOUR_MS && p.t <= t1 + HOUR_MS; });
-            // zoomed in: rescale y to the visible window with ~2x headroom over its p95; full view: global p95
-            var yMax = zoomed ? precisionYMax(vis, 2) : precisionYMax(pts); // points above are clamped to the top edge
-            function X(t) { return padL + (t - t0) / (t1 - t0) * (W - padL - padR); }
+            // one bar per forecast day (day 1 .. day 7 ahead), aggregating every stored prediction
+            // made at that distance - a single posted hour contributes to up to 7 bars
+            var W = 760, H = 320, padL = 64, padR = 14, padT = 14, padB = 34;
+            var yMax = precisionYMax(pts); // p95-capped, nice round ceiling
             function Y(e) { return Math.max(padT, H - padB - Math.min(e, yMax) / yMax * (H - padT - padB)); }
             var s = "";
             for (var yi = 0; yi <= 4; yi++) { // 5 gridlines, round labeled values 0..yMax
                 var yv = yMax * yi / 4, y = H - padB - yv / yMax * (H - padT - padB);
                 s += '<line class="grid" x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '"/>';
-                s += '<text class="axis" x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + (yMax % 1 ? yv.toFixed(1) : yv) + "%</text>";
+                s += '<text class="axis" x="' + (padL - 8) + '" y="' + (y + 6) + '" text-anchor="end">' + (yMax % 1 ? yv.toFixed(1) : yv) + "%</text>";
             }
-            // x ticks: one label per day (thinned when many days are visible)
-            var days = precisionByDay(pts);
-            var visDays = days.filter(function (d) { return d.t + DAY_MS >= t0 && d.t <= t1; });
-            var step = Math.max(1, Math.ceil(visDays.length / 7));
-            visDays.forEach(function (d, i) {
-                if (i % step !== 0 && i !== visDays.length - 1) return;
-                var x = X(d.t + DAY_MS / 2);
-                s += '<line class="grid" x1="' + x + '" y1="' + padT + '" x2="' + x + '" y2="' + (H - padB) + '"/>';
-                s += '<text class="axis" x="' + x + '" y="' + (H - padB + 18) + '" text-anchor="middle">' + d.day.slice(5) + "</text>";
-            });
-            // bars: per day a GROUP of per-horizon bars (1-24h, 25-48h, ... side by side), so
-            // precision at each time horizon is readable for every day; bars appear as the
-            // real prices for that day post
-            var plotW = W - padL - padR, dayPx = DAY_MS / (t1 - t0) * plotW, slotW = Math.max(2, dayPx * 0.85);
-            visDays.forEach(function (d) {
-                var present = K_BUCKETS.filter(function (B) { return d.byBucket[B] && d.byBucket[B].n; });
-                if (!present.length) return;
-                var segW = Math.max(1, slotW / present.length), x0 = X(d.t + DAY_MS / 2) - slotW / 2;
-                present.forEach(function (B, bi) {
-                    var b = d.byBucket[B], yTop = Y(b.avgPct), yBot = Y(0);
-                    s += '<rect x="' + (x0 + bi * segW).toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + Math.max(1, segW - 1).toFixed(1) +
-                        '" height="' + Math.max(1, yBot - yTop).toFixed(1) + '" fill="' + (PREC_BUCKET_COLORS[B] || "#F5F0E1") +
-                        '"><title>' + d.day + " \u00b7 " + B + "h ahead: " + b.avgPct.toFixed(1) + "% (n=" + b.n +
-                        ") \u00b7 day avg " + d.avgPct.toFixed(1) + "%</title></rect>";
-                });
+            var plotW = W - padL - padR, slotW = plotW / K_BUCKETS.length, barW = slotW * 0.7;
+            K_BUCKETS.forEach(function (B, i) {
+                var x = padL + i * slotW + (slotW - barW) / 2, dayN = B / 24;
+                s += '<line class="grid" x1="' + (padL + i * slotW + slotW / 2) + '" y1="' + padT + '" x2="' + (padL + i * slotW + slotW / 2) + '" y2="' + (H - padB) + '"/>';
+                s += '<text class="axis" x="' + (padL + i * slotW + slotW / 2) + '" y="' + (H - padB + 24) + '" text-anchor="middle">' + dayN + "d</text>";
+                var b = sum.byBucket[B];
+                if (b == null) return;
+                var yTop = Y(b), yBot = Y(0);
+                s += '<rect x="' + x.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + barW.toFixed(1) +
+                    '" height="' + Math.max(1, yBot - yTop).toFixed(1) + '" fill="' + (PREC_BUCKET_COLORS[B] || "#F5F0E1") +
+                    '"><title>day ' + dayN + " ahead: avg " + b.toFixed(1) + "%</title></rect>";
+                s += '<text class="axis" x="' + (padL + i * slotW + slotW / 2) + '" y="' + (yTop - 6) + '" text-anchor="middle">' + b.toFixed(0) + "%</text>";
             });
             s += '<line class="avg" x1="' + padL + '" y1="' + Y(sum.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum.avgPct) + '"/>';
             if (sum5) s += '<line class="avg5" x1="' + padL + '" y1="' + Y(sum5.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum5.avgPct) + '"><title>5M avg ' + sum5.avgPct.toFixed(1) + "%</title></line>";
@@ -2184,29 +2137,6 @@
                 panel.hidden = !panel.hidden;
                 if (!panel.hidden) renderPrecision();
             });
-            function precZoom(factor) {
-                var r = state.precRange; if (!r) return;
-                var vw = state.precView || { start: r.t0, span: r.t1 - r.t0 };
-                state.precView = zoomView(vw, r.t0, r.t1, CHART_MIN_SPAN_MS, factor);
-                renderPrecision();
-            }
-            document.getElementById("precZoomIn").addEventListener("click", function () { precZoom(1.5); });
-            document.getElementById("precZoomOut").addEventListener("click", function () { precZoom(1 / 1.5); });
-            document.getElementById("precZoomReset").addEventListener("click", function () { state.precView = null; renderPrecision(); });
-            var pc = document.getElementById("precisionChart");
-            pc.addEventListener("wheel", function (e) { e.preventDefault(); precZoom(e.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
-            var precDrag = null;
-            pc.addEventListener("pointerdown", function (e) { precDrag = { x: e.clientX, view: state.precView }; try { pc.setPointerCapture(e.pointerId); } catch (err) {} });
-            pc.addEventListener("pointermove", function (e) {
-                if (!precDrag || !state.precRange) return;
-                var r = state.precRange, vw = precDrag.view || { start: r.t0, span: r.t1 - r.t0 };
-                var rect = pc.getBoundingClientRect();
-                var msPerPx = vw.span / Math.max(1, rect.width);
-                state.precView = panView(vw, r.t0, r.t1, CHART_MIN_SPAN_MS, -(e.clientX - precDrag.x) * msPerPx);
-                renderPrecision();
-            });
-            pc.addEventListener("pointerup", function () { precDrag = null; });
-            pc.addEventListener("pointercancel", function () { precDrag = null; });
             var zoneSel = document.getElementById("zone");
             try { state.zone = localStorage.getItem("elspot_zone") || "DK2"; } catch (e) {}
             if (!ZONES[state.zone]) state.zone = "DK2";

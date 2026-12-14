@@ -416,18 +416,6 @@ check("fcMaeBucket null on empty", Core.fcMaeBucket([], actMap48, 48) === null);
     check("precisionYMax 2x headroom when zoomed", Core.precisionYMax(pts4, 2) === 25 && Core.precisionYMax(pts2, 2) === 100);
 }
 
-// precisionByDay: matured points grouped into DK calendar days with per-bucket averages
-{
-    const pts = [
-        { t: Date.UTC(2026, 10, 27, 10), h: 1, bucket: 24, errPct: 10 },
-        { t: Date.UTC(2026, 10, 27, 12), h: 30, bucket: 48, errPct: 30 },
-        { t: Date.UTC(2026, 10, 28, 10), h: 2, bucket: 24, errPct: 20 }
-    ];
-    const days = Core.precisionByDay(pts);
-    check("precisionByDay groups + sorts days", days.length === 2 && days[0].day < days[1].day);
-    check("precisionByDay day avg + per-bucket", days[0].n === 2 && close(days[0].avgPct, 20, 1e-9) && close(days[0].byBucket[24].avgPct, 10, 1e-9) && close(days[0].byBucket[48].avgPct, 30, 1e-9) && days[1].n === 1);
-    check("precisionByDay empty", Core.precisionByDay([]).length === 0);
-}
 
 // currentPriceBoxes: current-hour spot + all-in boxes for the HUD
 const histNow = [
