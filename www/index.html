@@ -627,6 +627,20 @@
             return nice * pow;
         }
 
+        // one bar per forecast day (day 1..7 ahead): mean % error of every matured prediction
+        // made at that distance (a posted hour contributes to up to 7 bars)
+        function precisionBars(points) {
+            var agg = {};
+            (points || []).forEach(function (p) {
+                var a = agg[p.bucket] || (agg[p.bucket] = { s: 0, n: 0 });
+                a.s += p.errPct; a.n++;
+            });
+            return K_BUCKETS.map(function (B) {
+                var a = agg[B];
+                return { day: B / 24, bucket: B, avgPct: a ? a.s / a.n : null, n: a ? a.n : 0 };
+            });
+        }
+
 
         // current-hour all-in price for the HUD: nearest history point to the current hour ->
         // { hourDk, allInKwh } (all-in = spot + fees + VAT; equals spot when fees off/unknown)
@@ -1027,6 +1041,8 @@
             precisionPoints: precisionPoints,
             precisionSummary: precisionSummary,
             precisionYMax: precisionYMax,
+            precisionBars: precisionBars,
+            dedupPreds: dedupPreds,
             K_BUCKETS: K_BUCKETS,
             clampView: clampView,
             zoomView: zoomView,
@@ -1221,8 +1237,9 @@
                 sumEl.textContent = "no scored predictions yet for " + model + " \u2014 run the forecast, then wait for prices to post";
                 return;
             }
-            var bucketTxt = K_BUCKETS.filter(function (H) { return sum.byBucket[H] != null; })
-                .map(function (H) { return "day " + (H / 24) + " " + sum.byBucket[H].toFixed(1) + "%"; }).join(" \u00b7 ");
+            var bars = precisionBars(pts);
+            var bucketTxt = bars.filter(function (b) { return b.avgPct != null; })
+                .map(function (b) { return "day " + b.day + " " + b.avgPct.toFixed(1) + "%"; }).join(" \u00b7 ");
             sumEl.textContent = model + " avg " + sum.avgPct.toFixed(1) + "% \u00b7 n=" + sum.n +
                 (sum5 ? " \u00b7 5M avg " + sum5.avgPct.toFixed(1) + "% (n=" + sum5.n + ")" : "") +
                 (bucketTxt ? " \u00b7 " + bucketTxt : "");
@@ -1238,17 +1255,16 @@
                 s += '<text class="axis" x="' + (padL - 8) + '" y="' + (y + 6) + '" text-anchor="end">' + (yMax % 1 ? yv.toFixed(1) : yv) + "%</text>";
             }
             var plotW = W - padL - padR, slotW = plotW / K_BUCKETS.length, barW = slotW * 0.7;
-            K_BUCKETS.forEach(function (B, i) {
-                var x = padL + i * slotW + (slotW - barW) / 2, dayN = B / 24;
+            bars.forEach(function (bar, i) {
+                var x = padL + i * slotW + (slotW - barW) / 2;
                 s += '<line class="grid" x1="' + (padL + i * slotW + slotW / 2) + '" y1="' + padT + '" x2="' + (padL + i * slotW + slotW / 2) + '" y2="' + (H - padB) + '"/>';
-                s += '<text class="axis" x="' + (padL + i * slotW + slotW / 2) + '" y="' + (H - padB + 24) + '" text-anchor="middle">' + dayN + "d</text>";
-                var b = sum.byBucket[B];
-                if (b == null) return;
-                var yTop = Y(b), yBot = Y(0);
+                s += '<text class="axis" x="' + (padL + i * slotW + slotW / 2) + '" y="' + (H - padB + 24) + '" text-anchor="middle">' + bar.day + "d</text>";
+                if (bar.avgPct == null) return;
+                var yTop = Y(bar.avgPct), yBot = Y(0);
                 s += '<rect x="' + x.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + barW.toFixed(1) +
-                    '" height="' + Math.max(1, yBot - yTop).toFixed(1) + '" fill="' + (PREC_BUCKET_COLORS[B] || "#F5F0E1") +
-                    '"><title>day ' + dayN + " ahead: avg " + b.toFixed(1) + "%</title></rect>";
-                s += '<text class="axis" x="' + (padL + i * slotW + slotW / 2) + '" y="' + (yTop - 6) + '" text-anchor="middle">' + b.toFixed(0) + "%</text>";
+                    '" height="' + Math.max(1, yBot - yTop).toFixed(1) + '" fill="' + (PREC_BUCKET_COLORS[bar.bucket] || "#F5F0E1") +
+                    '"><title>day ' + bar.day + " ahead: avg " + bar.avgPct.toFixed(1) + "% (n=" + bar.n + ")</title></rect>";
+                s += '<text class="axis" x="' + (padL + i * slotW + slotW / 2) + '" y="' + (yTop - 6) + '" text-anchor="middle">' + bar.avgPct.toFixed(0) + "%</text>";
             });
             s += '<line class="avg" x1="' + padL + '" y1="' + Y(sum.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum.avgPct) + '"/>';
             if (sum5) s += '<line class="avg5" x1="' + padL + '" y1="' + Y(sum5.avgPct) + '" x2="' + (W - padR) + '" y2="' + Y(sum5.avgPct) + '"><title>5M avg ' + sum5.avgPct.toFixed(1) + "%</title></line>";
@@ -1738,12 +1754,26 @@
             } catch (e) { return []; }
         }
 
+        // one entry per (model, target hour, hours-ahead): a later run at the same target hour is a
+        // DIFFERENT fixpoint (made closer to the hour) and must be kept alongside the older,
+        // farther-out prediction - that is what feeds the day 2-7 precision bars. The newest
+        // `cap` entries PER MODEL (by target hour) are kept.
+        function dedupPreds(preds, cap) {
+            var byKey = {};
+            (preds || []).forEach(function (p) { byKey[(p.m || MODEL_SIZE) + "|" + p.t + "|" + p.h] = p; });
+            var arr = Object.keys(byKey).map(function (k) { return byKey[k]; }).sort(function (a, b) { return b.t - a.t; });
+            var counts = {}, out = [];
+            for (var i = 0; i < arr.length; i++) {
+                var p = arr[i], m = p.m || MODEL_SIZE;
+                counts[m] = (counts[m] || 0) + 1;
+                if (counts[m] <= (cap || 24 * 100)) out.push(p);
+            }
+            return out.reverse();
+        }
+
         function savePreds(preds) {
             try {
-                var byT = {};
-                (preds || []).forEach(function (p) { byT[p.t] = p; }); // one entry per hour, newest run wins
-                var arr = Object.keys(byT).map(function (k) { return byT[k]; }).sort(function (a, b) { return a.t - b.t; });
-                localStorage.setItem(predsKey(), JSON.stringify(arr.slice(-24 * 14)));
+                localStorage.setItem(predsKey(), JSON.stringify(dedupPreds(preds, 24 * 100)));
             } catch (e) {}
         }
 

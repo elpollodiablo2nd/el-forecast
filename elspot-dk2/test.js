@@ -497,5 +497,46 @@ check("K_BUCKETS 24..168", Array.isArray(Core.K_BUCKETS) && Core.K_BUCKETS.join(
     check("buildOnnxInputs deWx rows from deWxMap", isFinite(inp3.known[5 * 936 + 800]) && close(inp3.known[5 * 936 + 800], Core.windPowerProxy(8), 1e-9) && inp3.known[6 * 936 + 800] === 7 && inp3.known[10 * 936 + 800] === 1010);
 }
 
+
+// Retrospective simulation: build a synthetic dataset from 10 days of hourly actuals and
+// runs at origins every 12h (168h horizon each, 28M + 5M), then check the precision bars.
+{
+    const HOUR = 3600e3, DAY = 24 * HOUR;
+    const t0 = Date.UTC(2026, 10, 20, 0); // 10 days of actuals
+    const hist = {};
+    for (let h = 0; h < 10 * 24; h++) hist[t0 + h * HOUR] = 100 + 50 * Math.sin(h / 24 * 2 * Math.PI);
+
+    // deterministic pseudo-noise
+    const rnd = (i) => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); };
+
+    let store = [];
+    // origins every 12h over the first 8 days (like the seeding + daily runs)
+    for (let d = 0; d < 8; d += 0.5) {
+        const origin = t0 + d * DAY;
+        ["28M", "5M"].forEach((m, mi) => {
+            for (let h = 0; h < 168; h++) {
+                const t = origin + (h + 1) * HOUR;
+                const dayAhead = Math.floor(h / 24) + 1;
+                const base = 5 + (dayAhead - 1) * 6 + (m === "5M" ? 8 : 0); // far days worse, 5M worse
+                const pred = hist[t] != null ? hist[t] * (1 + (base / 100) * (rnd(h * 31 + d * 1000 + mi * 7) - 0.3)) : 0;
+                store.push({ h, t, med: pred, q10: 0, q90: 0, medD: pred, m });
+            }
+        });
+        // persist like the app does (dedup per model+hour, newest wins, per-model cap)
+        store = Core.dedupPreds(store, 24 * 100);
+    }
+    // score matured points (actual known)
+    const pts = Core.precisionPoints(store, hist, "28M");
+    const bars = Core.precisionBars(pts);
+    check("sim: all 7 day-bars present", bars.length === 7 && bars.every(b => b.n > 0));
+    check("sim: error grows with horizon", bars[0].avgPct < bars[3].avgPct && bars[3].avgPct < bars[6].avgPct);
+    check("sim: day-7 bar survives late runs (no eviction)", bars[6].n > 50);
+    const m28 = store.filter(p => p.m === "28M").length, m5 = store.filter(p => p.m === "5M").length;
+    check("sim: 5M baseline does not clobber 28M entries", m28 > 100 && m5 > 100);
+    const bars5 = Core.precisionBars(Core.precisionPoints(store, hist, "5M"));
+    check("sim: 5M worse than 28M at every day", bars5.every((b, i) => b.avgPct == null || bars[i].avgPct == null || b.avgPct >= bars[i].avgPct - 1e-9));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
+
