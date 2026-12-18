@@ -6,7 +6,8 @@ __pycache__/
 app-debug.apk
 *.apk
 
-# generated 28M model (reassemble from models/timestral-28m.part* when needed)
+# 28M model parts are bundled in the APK (copied from models/ by sync-www.sh)
+# The reassembled www/assets/timestral-28m.onnx is NOT committed (exceeds GitHub's 100MB limit)
 www/assets/timestral-28m.onnx
 
 # Android build outputs (the android/ project itself is committed)

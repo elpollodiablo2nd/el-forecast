@@ -42,6 +42,16 @@ Builds:
     scanignore:
       - www/vendor/ort/ort-wasm-simd-threaded.wasm
       - android/app/src/main/assets/public/vendor/ort/ort-wasm-simd-threaded.wasm
+      - www/assets/timestral-5m.onnx
+      - www/assets/timestral-28m.part0
+      - www/assets/timestral-28m.part1
+      - www/assets/timestral-28m.part2
+      - www/assets/timestral-28m.part3
+      - android/app/src/main/assets/public/assets/timestral-5m.onnx
+      - android/app/src/main/assets/public/assets/timestral-28m.part0
+      - android/app/src/main/assets/public/assets/timestral-28m.part1
+      - android/app/src/main/assets/public/assets/timestral-28m.part2
+      - android/app/src/main/assets/public/assets/timestral-28m.part3
     gradleprops:
       - org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64
 

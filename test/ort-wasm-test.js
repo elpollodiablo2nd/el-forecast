@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 
 const size = process.argv[2] || "28m";
-const variant = process.argv[3] || "fp16";
+const variant = process.argv[3] || "fp32";
 const variantFile = variant === "fp32" ? `timestral-${size}.onnx` : `timestral-${size}-${variant}.onnx`;
 const candidates = [path.join(__dirname, "..", "www", "assets", variantFile), path.join(__dirname, "..", "dist", variantFile)];
 const modelPath = candidates.find(p => fs.existsSync(p));

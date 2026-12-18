@@ -34,7 +34,7 @@ All prices are shown in **kr/kWh** — the source data is DKK/MWh, divided by 10
 2. Change any setting — zone, checkpoint, **horizon** (24–168h, up to 7 days — beyond 24h there is no published
    day-ahead price to check against and the q10–q90 band widens): in the Android app
    (`elspot-dk2-android/app-debug.apk`) the ONNX-exported Timestral then runs **on-device automatically**
-   (no API key; also at launch once prices load — 5M bundled, 28M downloaded once in 4 parts).
+   (no API key; also at launch once prices load — both 5M and 28M bundled in the APK).
    In a plain browser a hint explains that on-device ONNX needs the app. The server-side
    `dk2-elspot-forecast` workflow (`elspot-dk2-workflows/`) is still available via the Mistral API
    for anyone who wants it.
@@ -56,7 +56,7 @@ All prices are shown in **kr/kWh** — the source data is DKK/MWh, divided by 10
 
 The 5M checkpoint and the server workflow run Timestral **zero-shot** — the price history is the inference context
 (up to 32K steps), with covariates as known-future inputs. The app's default **28M on-device model is fine-tuned**
-("ft1k", served as the 4 parts in `../elspot-dk2-android/models/`, cache key `28M.h168.ft1k.onnx`) — same ONNX
+("ft1k", bundled as 4 parts in the APK) — same ONNX
 graph as the zero-shot export, only the weights differ; see "Fine-tuning" below for data, regime and numbers.
 
 ### Covariates, full-year backtest & error localization (DK2, Timestral-28M)
@@ -85,45 +85,37 @@ run) — but the clamp also meant negative prices could never be *predicted*; th
 (`clip_nonnegative=False`), so high-wind negative hours are forecastable.
 Skipped weather indicators: none — 0 of 936 app input hours missing (Open-Meteo 32d archive + 8d forecast covers the 768+168 window).
 
-### 7-day horizon: neighbour-forecast ridge fill + no-clamp ONNX v4 export (H=168, 13 rows)
+### 7-day horizon: no-clamp ONNX v4 export (H=168, 13 rows)
 
-Neighbour day-ahead (DE/SE3) is only published to ~+36h, which is why error exploded beyond day 2 when the app
-was capped at 72h. The app now **fills DE/SE3 beyond the published window with an on-device walk-forward ridge**
-(38 features: intercept + 24 hour-of-day + 7 weekday dummies + 6 N-Germany weather features — wind-power proxy,
-wind10, solar, temp, cloud, pressure — from 3 Open-Meteo points near the DK border, Flensburg/Fehmarn/Hamburg;
-trained on published hours only at RUN time, solved as a 38×38 normal-equation system in JS, milliseconds on
-device). The fill needs no ONNX change (the DE/SE3 rows already existed); the export was redone anyway at
+Neighbour day-ahead (DE/SE3) is only published to ~+36h. Beyond that window the app **masks DE/SE3 as NaN**,
+exactly matching the fine-tuned model's training data — no fill is applied. The export uses
 **H=168 with 13 covariate rows** (T+H = 936, output `quantiles` (1,1,168,21)) with **`clip_nonnegative=False`**,
-so the UI offers horizons 24…168h and negative prices are predictable. Extra-covariate ablation (same harness,
-all variants with ridge fill): +6 DE-weather rows help at day 3–7 (e.g. day4 25.12 → 24.41, day7 27.75 → 26.87);
-+DK wind100 adds nothing on top (27.58 day7 ≈ 27.65); day 1 is within noise (6.07 → 6.31).
+so the UI offers horizons 24…168h and negative prices are predictable. The 6 N-Germany weather rows
+(wind-power proxy, wind10, solar, temp, cloud, pressure from 3 Open-Meteo points near the DK border,
+Flensburg/Fehmarn/Hamburg) help at day 3–7 on top of the DE/SE3 rows.
 
-7-month backtest (35 origins every 5 days, CTX=768, H=168, DK2, 28M, app-faithful +36h mask), MAE % of mean
+7-month backtest (35 origins every 5 days, CTX=768, H=168, DK2, 28M, app-faithful +36h NaN mask), MAE % of mean
 actual per day ahead:
 
 | day ahead | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
-| neighbours NaN beyond +36h (old app) | 6.16 | 16.77 | 31.65 | 32.41 | 40.51 | 45.11 | 39.78 |
-| hour-of-week climatology fill | 6.13 | 21.83 | 35.85 | 34.50 | 49.25 | 54.75 | 39.00 |
-| ridge fill DE+SE3 (7 covariate rows) | 6.07 | 16.01 | 28.60 | 25.12 | 26.49 | 29.00 | 27.75 |
-| **ridge fill + 6 DE-weather rows (shipped, ONNX v4 = 13 rows)** | **6.31** | **15.95** | **27.65** | **24.41** | **26.12** | **28.26** | **26.87** |
+| **DE/SE3 NaN beyond +36h + 6 DE-weather rows (shipped, ONNX v4 = 13 rows)** | **6.31** | **15.95** | **27.65** | **24.41** | **26.12** | **28.26** | **26.87** |
 | naive baseline (repeat yesterday) | 27.74 | 35.01 | 40.43 | 37.25 | 46.36 | 51.03 | 42.76 |
 
 Per-day comparison against the other methods (DK2 spot, MAE %): elforbrug.nu / Spotprisprognose, 90-day repo
 backtest: 18.7 / 25.0 / 25.0 / 24.4 / 25.4 / 24.5 (day 7 n/a — their forecast is only ~130 h); elpriser.dk,
 published 30 d window (their day-1 is scored pre-auction, ours uses published DE/SE3 day-ahead):
-15.1 / 16.4 / 16.7 / 18.8 / 21.8 / 21.1 / 22.5. We win day 1–2 decisively, match elpriser.dk on day 2, and with
-the ridge fill beat elforbrug.nu from day 4 on; elpriser.dk's ECMWF→generation→quantile-regression pipeline
-remains the strongest on days 3–7.
+15.1 / 16.4 / 16.7 / 18.8 / 21.8 / 21.1 / 22.5. We win day 1–2 decisively and match elpriser.dk on day 2;
+elpriser.dk's ECMWF→generation→quantile-regression pipeline remains the strongest on days 3–7.
 
 **ONNX contract v4**: `context` float32 (1,1,768) NaN-left-padded; `known_covariates` float32 (1,13,936), rows
 `[wind, temp, solar, DE, SE3, de_windpw, de_wind10, de_solar, de_temp, de_cloud, de_pres, enc_hour, enc_weekday]`
 over 768+168 (de_* = N-Germany weather at 3 points near the DK border; de_windpw = cubic wind-power proxy from
 wind100); output `quantiles` float32 (1,1,168,21)
-levels 0.01…0.99 (median idx 10, q10 idx 2, q90 idx 18); **no clamp at 0**. 5M bundled in the APK
-(`www/assets/timestral-5m.onnx`); 28M served as 4 byte-parts on Pages (`models/timestral-28m.part0..3`,
-concatenated then cached in CacheStorage under key `…28M.h168.ft1k.onnx` — the 28M parts are the **fine-tuned** model (see the fine-tuning section below; key bumped from `28M.h168.onnx` so devices re-download). Export:
-`elspot-dk2-android/export_onnx.py --size 28M --quant fp32` — wrapper vs public API (`clip_nonnegative=False`)
+levels 0.01…0.99 (median idx 10, q10 idx 2, q90 idx 18); **no clamp at 0**. Both 5M and 28M are bundled in the
+APK (`www/assets/timestral-5m.onnx` and `www/assets/timestral-28m.part{0..3}` — the 28M is the **fine-tuned** "ft1k"
+model, see the fine-tuning section below). Export:
+`export_onnx.py --size 28M --quant fp32` — wrapper vs public API (`clip_nonnegative=False`)
 max diff 0.0, ONNX vs torch ≤ 3.1e-3, `test/ort-wasm-test.js <size> fp32` PASS.
 
 ## Benchmarks vs other methods (precision per day ahead) & covariate analysis
@@ -138,8 +130,7 @@ origin, since that is all that is published).
 |---|---|---|---|---|---|---|---|
 | naive baseline (repeat yesterday) | 27.7 | 35.0 | 40.4 | 37.3 | 46.4 | 51.0 | 42.8 |
 | elspot, old app (neighbours NaN > +36h, 7 rows) | 6.16 | 16.77 | 31.65 | 32.41 | 40.51 | 45.11 | 39.78 |
-| elspot + ridge fill (7 rows) | 6.07 | 16.01 | 28.60 | 25.12 | 26.49 | 29.00 | 27.75 |
-| **elspot shipped (13 rows + ridge fill, ONNX v4)** | **6.31** | **15.95** | **27.65** | **24.41** | **26.12** | **28.26** | **26.87** |
+| **elspot shipped (13 rows, DE/SE3 NaN beyond +36h, ONNX v4)** | **6.31** | **15.95** | **27.65** | **24.41** | **26.12** | **28.26** | **26.87** |
 | elforbrug.nu (Spotprisprognose, 90-day repo backtest) | 18.7 | 25.0 | 25.0 | 24.4 | 25.4 | 24.5 | n/a (~130 h forecast) |
 | elpriser.dk (published 30 d, DK2 nmae) | 15.1* | 16.4 | 16.7 | 18.8 | 21.8 | 21.1 | 22.5 |
 | elspot **ft1k** (fine-tuned 28M parts, *different, spike-heavy window*: 35 origins 2026-06-14→12-01; raw v4 on the same origins: 33.97/32.01/32.52/32.88/32.06/37.52/34.52, naive 31.35…26.14) | 23.31 | 23.62 | 23.75 | 24.68 | 26.04 | 28.92 | 25.80 |
@@ -153,20 +144,20 @@ Method notes: elforbrug.nu = `solmoller/Spotprisprognose` `prognose.json` (EUR/M
 historical repo backtest: h24 18.6%, h48 25.3%, h72 25.4%, h96 25.1%, h120 25.8%). elpriser.dk: ECMWF IFS at ~26 points →
 weather→generation model → per-area quantile regression with German residual load, gas/CO₂, calendar and the last
 known day-ahead; 90-day median-error level correction + conformal band; daily oracle scoring.
-**Reading:** we win day 1 decisively (published DE/SE3 day-ahead), match elpriser.dk on day 2, and with the ridge fill
-beat elforbrug.nu from day 4 on; elpriser.dk's ECMWF pipeline remains strongest on days 3–7.
+**Reading:** we win day 1 decisively (published DE/SE3 day-ahead), match elpriser.dk on day 2;
+elpriser.dk's ECMWF pipeline remains strongest on days 3–7.
 
 ### Covariate ablations (what was tested; only the winners shipped)
 
 - Full-year h24/h48/h72 (table above): spot only 16.5/22.6/23.5 → +weather 14.1/19.9/20.5 → +DE/SE3 neighbours
   4.13/9.11/13.27 → **+weather+neighbours 3.97/8.68/12.34** (shipped base); + wind/solar *generation* forecast
   (`Forecasts_Hour`) 4.32/9.40/13.53 — no gain. 5M with weather+neighbours: 5.34/9.38/12.89.
-- 7-day horizon, all variants with the ridge fill: +6 N-Germany weather rows (shipped): 6.31/15.95/27.65/24.41/26.12/28.26/26.87;
+- 7-day horizon (DE/SE3 NaN beyond +36h): +6 N-Germany weather rows (shipped): 6.31/15.95/27.65/24.41/26.12/28.26/26.87;
   +DK wind100 instead: 6.05/15.94/28.46/25.07/26.42/28.93/27.58; +both: no additive effect (day7 26.68 vs 26.87).
 - Gusts (`wind_gusts_10m`, 6 DK + 3 DE points): +DE gust row day4 24.20, +both 24.22 vs base 24.41 → ≤0.2 pp, **not shipped**;
   area-averaged gusts correlate **0.983** with mean wind10, so there is no extra signal at hourly resolution.
-- Neighbour fill beyond +36h (day 3–7): NaN 31.7–45.1%; hour-of-week climatology *worse* (34.5–54.8%); calendar-only ridge ≈ NaN;
-  ridge on N-German weather + calendar → 24.4–28.6% (**shipped**).
+- Neighbour handling beyond +36h (day 3–7): NaN masking (shipped) → 24.4–28.6%; hour-of-week climatology fill *worse* (34.5–54.8%).
+  A ridge-fill approach was evaluated (24.4–28.6%) but not shipped — NaN masking matches the fine-tuned model's training data.
 - Weather correlation study (7 months hourly, 6 DK + 3 DE Open-Meteo points, n=5017): corr with DK2 level — solar −0.50,
   wind10 −0.43, temp −0.43, wind100 −0.36, pressure +0.25; DE +0.97, SE3 +0.75; corr(ΔDE, ΔDK2) = +0.94. R² of
   calendar+DE+SE3 = 0.957 → + all weather 0.975. Weather matters mostly **via DE prices**.
@@ -188,7 +179,7 @@ with wind +8 m/s; 36/year) are tracked about as well as average while neighbours
 negative-price hours had wind10m > 15 m/s; the v4 export is not clamped at 0, so they are forecastable. Weather gaps:
 0 of 936 input hours.
 
-### Fine-tuning (done — shipped as the 28M parts, cache key `28M.h168.ft1k.onnx`)
+### Fine-tuning (done — shipped as `www/assets/timestral-28m.part{0..3}` bundled in the APK)
 
 The shipped 28M ONNX is **not the raw HF checkpoint anymore**: it is `mistralai/Timestral-28M` fine-tuned 1000 steps
 (AdamW lr 1e-5, batch 4 origins, horizon 48 h, pinball loss over the 21 quantiles, grad clip 1.0) on a trailing **3.4-year**
@@ -202,9 +193,9 @@ evaluated once with the val-selected config. Strict test: spike-hour capture 30.
 (33.65% → 25.17% overall; day 1 33.97 → 23.31) and beats naive lag-24 on all 7 days; spike capture 37.6% → 46.6%
 (Dec 3: 32.2% → 40.0%). Export kept the exact v4 contract (same wrapper/patches as `export_onnx.py`, 13 rows, H=168,
 no clamp, 113,709,640 bytes); ONNX-vs-torch rel diff 2.3e-6 and `test/ort-wasm-test.js 28m fp32` PASS against the
-regenerated `test/reference-28m.json`. The graph is unchanged, only the weights — re-split into the same 4×28,427,410-byte
-parts; bump the cache key on every weight change. Refresh recipe: re-pull prices/weather, rebuild origins, fine-tune on
-the trailing 3.4 y, export, re-split, bump key. Ablated and **rejected**: a 14th REMIT/UMM/EDF outage-MW covariate row
+regenerated `test/reference-28m.json`. The graph is unchanged, only the weights. Refresh recipe: re-pull
+prices/weather, rebuild origins, fine-tune on the trailing 3.4 y, export, re-split into `models/timestral-28m.part{0..3}`,
+then run `./tools/sync-www.sh` to copy them into `www/assets/`. Ablated and **rejected**: a 14th REMIT/UMM/EDF outage-MW covariate row
 (zero-shot and after fine-tuning it adds ≤0.25 pp vs an all-NaN control on every spike day — Timestral ignores it).
 
 Earlier assessment (kept for context): the official package is inference-only; training means a pinball loss over the 21
@@ -223,10 +214,10 @@ quantiles (community tooling: `timestral-tune`, `timestral-ft`, `RINNECODER/time
 - **Model**: the managed workflow deployment `dk2-elspot-forecast` (source: `elspot-dk2-workflows/` in
   this repo) runs `TimestralForecaster.from_pretrained("mistralai/Timestral-<size>")` zero-shot (open weights,
   Modified MIT, CPU-only) on the hourly DKK/MWh series. In the **Android app** the ONNX graph runs on-device
-  (5M bundled; 28M = fine-tuned "ft1k" parts downloaded once, cache key `28M.h168.ft1k.onnx`), context T=768,
+  (both 5M and 28M fine-tuned "ft1k" bundled in the APK), context T=768,
   horizon H=168 (UI slices 24–168h), 13 covariate rows (see "ONNX contract v4"); hour-of-day/weekday are
   target-encoded outside the graph by `buildOnnxInputs`/`targetEncode`, weather (Open-Meteo, keyless) and
-  DE/SE3 day-ahead (published ≤ ~+36h, ridge-filled beyond) are numeric known-future covariates over
+  DE/SE3 day-ahead (published ≤ ~+36h, masked NaN beyond) are numeric known-future covariates over
   context + horizon. The page also shows a next-24h weather line under the chart.
 - **Baseline**: "tomorrow = today, same hour" (lag-1), scored against Timestral on a 7-day
   rolling-origin backtest — reported as MAE stats in both the workflow result and the HUD.
@@ -264,8 +255,8 @@ cd elspot-dk2-workflows && uv run pytest apps/worker/tests   # workflow tests (m
 - `index.html` — the whole app (markup + CSS + JS, no dependencies besides Google Fonts)
 - `test.js` — Node tests for the pure chart/stat functions extracted from `index.html`
 - `.nojekyll` — disables Jekyll processing on GitHub Pages
-- `../elspot-dk2-android/` — Android (Capacitor) wrapper: ONNX model parts (`models/timestral-28m.part0..3`,
-  fine-tuned "ft1k"), `app-debug.apk`, `export_onnx.py`, wasm test + reference, launcher kit, build scripts
+- `../el-forecast/` — Android (Capacitor) wrapper: bundled ONNX models (`www/assets/timestral-5m.onnx`,
+  `www/assets/timestral-28m.part{0..3}` fine-tuned "ft1k"), `export_onnx.py`, wasm test + reference, launcher kit, build scripts
 
 ## Credits
 

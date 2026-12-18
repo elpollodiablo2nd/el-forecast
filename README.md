@@ -3,23 +3,25 @@
 Capacitor WebView app wrapping the `elspot-dk2/` page. Everything runs **on the phone**:
 the Timestral model runs via `onnxruntime-web` (WASM, single-threaded — works in a plain
 Android WebView, no NNAPI/CoreML needed) as an ONNX graph on the CPU — no API key, no server.
-The forecast runs **automatically**: at launch once prices load, and whenever you change the zone,
-checkpoint (**5M fast/bundled** vs **28M accurate/ft1k parts**) or horizon in the SETTINGS card
-(no RUN button). A plain browser has no ONNX runtime — changing a setting there just shows a hint.
+The forecast runs **automatically**: at launch once prices load, and whenever you change the zone
+or horizon in the SETTINGS card (no RUN button). Both **5M** (raw zero-shot) and **28M** (fine-tuned
+"ft1k") models are bundled in the APK — fully offline, no download needed. A plain browser has no
+ONNX runtime — changing a setting there just shows a hint.
 
 ## What's inside
 
 - `www/` — built by `tools/sync-www.sh` from `elspot-dk2/index.html` (the ORT loader
   `vendor/ort/ort.min.js` is injected before the app script) + `vendor/ort/` (wasm
-  runtime) + `assets/timestral-5m.onnx` (bundled fp32 model, ~22 MB) + `assets/prices-{dk1,dk2,neighbors}.json`
-  (bundled price snapshots, refreshed by `tools/fetch_prices_snapshot.py` — the app's last-resort
-  price source when Energinet rate-limits) + `icon.svg` (pixel lightning-bolt icon, also the
-  Android launcher icon via `mipmap-*/ic_launcher*.png` generated from the same 8×8 grid).
+  runtime) + `assets/timestral-5m.onnx` (bundled fp32 model, ~22 MB) + `assets/timestral-28m.part{0..3}`
+  (bundled fine-tuned "ft1k" fp32 model, 4 × ~28 MB parts, reassembled in memory at runtime) +
+  `assets/prices-{dk1,dk2,neighbors}.json` (bundled price snapshots, refreshed by
+  `tools/fetch_prices_snapshot.py` — the app's last-resort price source when Energinet rate-limits) +
+  `icon.svg` (pixel lightning-bolt icon, also the Android launcher icon via `mipmap-*/ic_launcher*.png`
+  generated from the same 8×8 grid).
 - `models/timestral-28m.part{0..3}` — the **fine-tuned ("ft1k") 28M** fp32 ONNX (~113 MB, exactly
-  113,709,640 bytes) split into 4 × 28,427,410-byte parts so it can live in git and be served by
-  GitHub Pages; the app downloads and reassembles it on first use and caches it in CacheStorage
-  under key `28M.h168.ft1k.onnx` (`modelCacheKey` in `elspot-dk2/index.html` — **bump the key on
-  every weight change** so devices re-download). Split/join is plain byte concatenation.
+  113,709,640 bytes) split into 4 × 28,427,410-byte parts (each under GitHub's 100MB file limit).
+  The parts are copied to `www/assets/` by `sync-www.sh` and bundled in the APK; the app reads and
+  reassembles them in memory at runtime — fully offline, no download or CacheStorage needed.
   ft1k = `mistralai/Timestral-28M` fine-tuned 1000 steps (AdamW lr 1e-5, pinball over 21 quantiles)
   on a trailing 3.4 y walk-forward set (2023-07→2025-12, energy-charts prices + Open-Meteo weather),
   strict train/val/test selected — full provenance, numbers and refresh recipe in
@@ -50,12 +52,12 @@ checkpoint (**5M fast/bundled** vs **28M accurate/ft1k parts**) or horizon in th
 
 - ft1k 28M export: ONNX vs PyTorch max rel diff 2.3e-6 (median MAE 0.0004 DKK/MWh).
 - onnxruntime-web **WASM** vs the PyTorch reference (`test/reference-28m.json`, regenerated for the
-  ft1k weights) on the reassembled parts: **PASS**, max abs diff 0.0081 DKK/MWh, median MAE 0.0010
+  ft1k weights): **PASS**, max abs diff 0.0081 DKK/MWh, median MAE 0.0010
   (load ~1.2 s, run ~1.9 s on a server CPU). fp16 models are NOT used: the wasm build has no fp16
   kernels. int8 dynamic quant was inaccurate.
 - `./gradlew assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk`
-  (~28 MB) with `assets/public/` = page + wasm + bundled 5M model; copied to `app-debug.apk`
-  and verified (zipfile markers + `aapt dump badging` → label `elspot`).
+  with `assets/public/` = page + wasm + bundled 5M model + bundled 28M parts; verified
+  (zipfile markers + `aapt dump badging` → label `elspot`).
 
 ## Download (auto-built APKs)
 
@@ -90,17 +92,17 @@ cd android && JAVA_HOME=<jdk21> ANDROID_HOME=<sdk> ./gradlew assembleDebug   # J
 cp app/build/outputs/apk/debug/app-debug.apk ../app-debug.apk
 ```
 
-Re-export the **raw** model (needs the workflows venv):
+Re-export the model (needs the workflows venv):
 `../elspot-dk2-workflows/.venv/bin/python export_onnx.py --size 28M` (writes
 `www/assets/timestral-28m.onnx` + `test/reference-28m.json`). To ship **fine-tuned** weights
-(current parts = ft1k): fine-tune on the trailing 3.4 y (recipe in `elspot-dk2/README.md`),
+(current = ft1k): fine-tune on the trailing 3.4 y (recipe in `elspot-dk2/README.md`),
 export that checkpoint with the same wrapper/patches, re-split into `models/timestral-28m.part0..3`
-(4 × 28,427,410 bytes), regenerate `test/reference-28m.json`, and **bump the cache key**
-(`modelCacheKey` in `elspot-dk2/index.html`).
+(4 × 28,427,410 bytes), regenerate `test/reference-28m.json`, then run `./tools/sync-www.sh`
+to copy the parts into `www/assets/`.
 
 ## Notes
 
 - On-device context is capped at 768 h (the export shape); history beyond that is dropped.
 - Prices/weather still come from Energinet/Open-Meteo (keyless); cached prices work offline.
-- The UI offers 5M (bundled, fast) and 28M (ft1k parts, default). 123M/209M were removed from the UI
-  (too big for a phone).
+- Both 5M (raw zero-shot) and 28M (fine-tuned ft1k) are bundled in the APK — fully offline.
+  123M/209M were removed from the UI (too big for a phone).

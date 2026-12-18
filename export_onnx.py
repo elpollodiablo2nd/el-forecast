@@ -14,8 +14,8 @@ Inputs:
                                        help at day 3-7 on top of the ridge-filled DE/SE3 rows.
                                        DE/SE3 = neighbour-zone day-ahead prices DKK/MWh (the big
                                        zero-shot signal: full-year backtest 28M h24 MAE% 16.5 -> 4.3);
-                                       beyond the published ~+36h the app fills them with an on-device
-                                       ridge forecast (see index.html Core.buildNeighborFill).
+                                       beyond the published ~+36h they are masked (NaN), matching the
+                                       fine-tuned model's training data (see index.html Core.buildOnnxInputs).
                                        enc_* are the target-encoded categorical codes, computed
                                        exactly like TimestralForecaster._encode_categorical —
                                        the app replicates that in JS (see index.html Core).
@@ -30,6 +30,7 @@ Run with the workflows venv:
 import argparse
 import json
 import math
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -59,7 +60,6 @@ OM_FORECAST = "https://api.open-meteo.com/v1/forecast"
 
 
 def http_json(url, tries=4):
-    import time
     for a in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})

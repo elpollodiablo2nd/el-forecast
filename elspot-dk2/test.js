@@ -84,9 +84,9 @@ check("tipLines historic median line", (function () {
         && tl2.length === 5 && tl2[3][1] === "#C792EA" && tl2[4][0].indexOf("baseline") === 0;
 })());
 
-// modelCacheKey: bundled models are not cached, downloadable ones are
+// modelCacheKey: all models are bundled in the APK — always null
 check("modelCacheKey 5M bundled -> null", Core.modelCacheKey("5M") === null);
-check("modelCacheKey 28M parts -> cache URL", /28M\.h168\.ft1k\.onnx$/.test(Core.modelCacheKey("28M")));
+check("modelCacheKey 28M bundled -> null", Core.modelCacheKey("28M") === null);
 
 // weather/run cache: keys per zone, 1h freshness rule, coverage rule, localStorage roundtrip
 check("weather/run cache keys per zone", Core.weatherCacheKey("DK2") === "elspot_wx_DK2" && Core.runCacheKey("DK1") === "elspot_run_DK1");
