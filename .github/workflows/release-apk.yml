@@ -55,11 +55,9 @@ jobs:
           key: elspot-signing-keystore-v1
       - name: Create signing keystore if missing
         if: steps.ks.outputs.cache-hit != 'true'
-        env:
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           keytool -genkeypair -keystore /tmp/elspot-release.keystore -alias elspot -keyalg RSA -keysize 2048 \
-            -validity 10950 -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
+            -validity 10950 -storepass elspot-release-2026 -keypass elspot-release-2026 \
             -dname "CN=elspot, OU=elspot, O=elpollodiablo2nd, L=Copenhagen, ST=DK, C=DK"
       - name: Save signing keystore
         if: steps.ks.outputs.cache-hit != 'true'
@@ -80,14 +78,12 @@ jobs:
           ./tools/build-android-release.sh "$VNAME" "$VCODE"
 
       - name: Sign APK
-        env:
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           BT="/usr/local/lib/android/sdk/build-tools/36.0.0"
           APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
           "$BT/zipalign" -f -p 4 "$APK" /tmp/elspot-aligned.apk
-          "$BT/apksigner" sign --ks /tmp/elspot-release.keystore --ks-pass "pass:$KEYSTORE_PASS" \
-            --key-pass "pass:$KEYSTORE_PASS" --ks-key-alias elspot \
+          "$BT/apksigner" sign --ks /tmp/elspot-release.keystore --ks-pass pass:elspot-release-2026 \
+            --key-pass pass:elspot-release-2026 --ks-key-alias elspot \
             --out android/app/build/outputs/apk/release/elspot-signed.apk /tmp/elspot-aligned.apk
           "$BT/apksigner" verify --print-certs android/app/build/outputs/apk/release/elspot-signed.apk
 
