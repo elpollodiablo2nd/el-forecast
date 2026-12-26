@@ -462,10 +462,13 @@ check("medianError null when few", Core.medianError(biased.slice(0, 5)) === null
     const pf2 = Core.pastForecastSeries(preds, act, t0, t0 + 99 * H, nowX);
     check("pastForecastSeries includes future preds without actuals",
         pf2.some(e => e.t > nowX) && pf2.filter(e => e.t < nowX).every(e => act[e.t] != null));
-    const dup = preds.concat([{ h: 5, t: t0 + 10 * H, med: 700, q10: 650, q90: 750, medD: 720 }]); // newer run, same hour
+    const dup = preds.concat([{ h: 5, t: t0 + 10 * H, med: 700, q10: 650, q90: 750, medD: 720 }]); // later in array but FARTHER out (h 5 > 0)
     const pfd = Core.pastForecastSeries(dup, act, t0, t0 + 99 * H);
-    check("pastForecastSeries dedupes by hour, newest run wins",
-        pfd.filter(e => e.t === t0 + 10 * H).length === 1 && pfd.find(e => e.t === t0 + 10 * H).v === 720);
+    check("pastForecastSeries keeps freshest (smallest h) per hour, not array order",
+        pfd.filter(e => e.t === t0 + 10 * H).length === 1 && pfd.find(e => e.t === t0 + 10 * H).v === 510);
+    const dup2 = preds.concat([{ h: 0, t: t0 + 11 * H, med: 800, q10: 750, q90: 850, medD: 820 }]); // smaller h than original (h:1) -> wins
+    const pfd2 = Core.pastForecastSeries(dup2, act, t0, t0 + 99 * H);
+    check("pastForecastSeries smaller h wins", pfd2.find(e => e.t === t0 + 11 * H).v === 820);
     const m = Core.fcMaePct(preds, act, 24);
     // h<24 rows: errs |510-500|=10, |500-510|=10, |999-520|=479 ; acts 500,510,520
     check("fcMaePct h<24", m && m.n === 3 && Math.abs(m.maePct - (10 + 10 + 479) / 3 / ((500 + 510 + 520) / 3) * 100) < 1e-9);

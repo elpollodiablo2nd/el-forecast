@@ -266,12 +266,12 @@
             <img class="logo-m" src="icon.svg" alt="elspot lightning bolt">
             <h1>ELSPOT</h1>
             <span class="badge">Timestral 1.0 · Denmark</span>
-            <button id="precisionBtn" class="btn-alt about-btn" style="left: 0.2rem; right: auto" title="Prediction precision: absolute error (DKK/MWh) vs posted prices, per forecast day">PRECISION</button>
+            <button id="precisionBtn" class="btn-alt about-btn" style="left: 0.2rem; right: auto" title="Prediction precision: absolute error (DKK/kWh) vs posted prices, per forecast day">PRECISION</button>
             <button id="aboutBtn" class="btn-alt about-btn" title="About / how it works / sources">? ABOUT</button>
         </header>
 
         <section class="card" id="precisionPanel" hidden>
-            <h2>PRECISION · ERROR VS POSTED PRICE (DKK/MWH)</h2>
+            <h2>PRECISION · ERROR VS POSTED PRICE (DKK/KWH)</h2>
             <div class="controls" style="margin-bottom:0.4rem">
                 <span id="precisionSummary" class="dim"></span>
             </div>
@@ -298,7 +298,7 @@
             <p><b>Data:</b> prices load automatically — live from Energinet (retries + Retry-After); if the network blocks it, the <b>Pages snapshot</b> (CI-refreshed every 30 min, Nord Pool fallback), then the local cache (freshest wins), then the snapshot bundled in the APK. The banner always names the source; <b>LOAD PRICES</b> forces a live retry. While the app is open it re-checks every 15 min and automatically loads newly published day-ahead hours, then refreshes the forecast. With <b>INCL. FEES+VAT</b> ticked, prices include the mandatory fees — Energinet transmission + system tariff + elafgift, the DSO Nettarif C of your zone (N1 for DK2, TREFOR for DK1; seasonal changes automatic via ValidFrom/ValidTo) — plus 25% VAT: what you actually pay per kWh.</p>
             <p><b>A run:</b> in the Android app the forecast runs <b>automatically</b> — at launch once prices are loaded, and whenever you change the zone or horizon. It feeds the price history plus <b>covariates</b> to the model: weather at your zone (Open-Meteo), <b>DE/SE3 day-ahead prices</b> — the strongest signal (full-year backtest h24 MAE 16.5% → <b>4.0%</b>) — N-German weather, and hour-of-day/weekday encodings. DE/SE3 prices are published only to ~+36h; beyond that they are masked (NaN), exactly as in the fine-tuned model's training data. Output: the orange dashed <b>median</b> with a red <b>q10–q90 band</b>, recalibrated on-device from past forecast errors (conformal band width; day-1 level-bias correction) — on the first run the app re-runs the last ~10 days on-device to seed this immediately, then it updates itself daily. Horizons: <b>24–168h (7 days)</b>. The chart starts at the current hour (NOW): green = published day-ahead ahead of now, then the forecast. The <b>purple dots</b> are Timestral's own medians for the published (green) hours, stored exactly as computed at run time &mdash; no future data is ever fed back in (DE/SE3 prices beyond the +36h publication horizon are masked, also for the historical re-runs that seed calibration); every run re-runs from the current hour, so the dots always span the full green region; the chart shows <b>now and forward only</b> (no sliding into the past). The last run and the weather are <b>cached on-device</b> (weather is refetched only when the cache is &gt;1h old, and never just because you changed the horizon/model): on reopen the cached forecast + dots are shown at once with a <b>CACHED</b> badge on the chart (red <b>STALE</b> when the run predates the newest published hour — the auto-run then refreshes it), then the auto-run refreshes them under an <b>UPDATING…</b> badge; the data line under ABOUT shows the price source and the weather-cache age; the cream dashed <b>baseline</b> is the naive reference "tomorrow repeats today's hourly pattern", shown so you can see what the AI adds. Zoom the chart with the <b>+ / − / 1×</b> buttons next to the zone picker, by pinching, or by dragging sideways — labels grow and re-step (down to 1h) as you zoom; tap a point for exact values. The green shaded <b>EV window</b> is the cheapest contiguous 4/6/8h charge run from now; the grid below lists every hour in kr/kWh with its q10–q90 range.</p>
             <p><b>Accuracy</b> (DK2 backtests, MAE as % of mean price): full-year 28M: h24 <b>4.0%</b>, h48 8.7%, h72 12.3%; 7-month 7-day run with the ridge fill: day1 6.3% → day2 16.0% → day3 27.7% → day7 26.9% (naive baseline 28–51%). With the fine-tuned 28M (ft1k, shipped) on a spike-heavy Jun–Dec 2026 walk-forward window (35 origins, raw checkpoint scored on the same origins): day1 <b>23.3%</b> → day7 25.8%, overall <b>25.2% vs 33.7% raw</b> (naive 27.6%), spike-hour capture 37.6→<b>46.6%</b>. For reference, published competitors land at ~19–25% (elforbrug.nu) and 15–22% (elpriser.dk; their day-1 is scored pre-auction) from day 1. The largest remaining errors are wind-gust hours beyond +36h. Negative prices (92% of them occur in hours with wind >15 m/s) are forecastable — the ONNX export is not clamped at 0.</p>
-            <p><b>PRECISION</b> (top-right button): every stored prediction is kept in localStorage with its hours-ahead; once the real price posts, its absolute error in DKK/MWh is scored. The panel shows one bar per forecast day (day 1 … day 7 ahead), aggregating every stored prediction made at that distance, with the untrained <b>5M</b> average as a dashed reference line; the running 28M average also shows as <b>AVG ERR</b> in the HUD bar.</p>
+            <p><b>PRECISION</b> (top-right button): every stored prediction is kept in localStorage with its hours-ahead; once the real price posts, its absolute error is scored (shown in DKK/kWh). The panel shows one bar per forecast day (day 1 … day 7 ahead), aggregating every stored prediction made at that distance, with the untrained <b>5M</b> average as a dashed reference line; the running 28M average also shows as <b>AVG ERR</b> in the HUD bar.</p>
             <p class="dim">Sources: prices &amp; fees — <a href="https://www.energidataservice.dk/tso-electricity/DayAheadPrices">Energi Data Service (Energinet)</a>, DayAheadPrices (day-ahead, published daily ~13:00 CET) + DatahubPricelist (Energinet GLN 5790000432752; N1 5790001089030 DK2; TREFOR 5790000392261 DK1); weather — <a href="https://open-meteo.com/">Open-Meteo</a>; model — <a href="https://docs.mistral.ai/models/timestral-1-0-28m">Mistral Timestral 1.0</a>, ONNX-exported and bundled in <b>elspot-dk2-android/</b>; snapshots refreshed every 30 min by a GitHub Actions workflow. Full docs: <a href="README.md">README.md</a>.</p>
             <p id="weatherLine" class="dim" style="margin-top:0.6rem"></p>
             <p id="feesLine" class="dim" style="margin-top:0.3rem"></p>
@@ -372,6 +372,7 @@
         var HOURS_PER_DAY = 24;
         var HOUR_MS = 3600 * 1000;
         var DAY_MS = 24 * HOUR_MS;
+        var fmtErrKwh = function (errDkkMwh) { return (errDkkMwh / 1000).toFixed(2); }; // display unit: DKK/kWh
         var DATAHUB_URL = "https://api.energidataservice.dk/dataset/DatahubPricelist";
         var ENERGINET_GLN = "5790000432752";
         var FEE_NOTES = ["Elafgift", "Systemtarif", "Transmissions nettarif", "Nettarif C"];
@@ -551,7 +552,8 @@
             (preds || []).forEach(function (p) {
                 if (p.t < fromMs || p.t > toMs) return;
                 if (p.t < nowMs) { var a = actMap[p.t]; if (a == null || !isFinite(a)) return; } // past hours need the actual
-                byT[p.t] = { t: p.t, v: p.medD != null ? p.medD : p.med, lo: p.q10, hi: p.q90 }; // one point per hour, newest run wins
+                // one point per hour: keep the FRESHEST fixpoint (smallest hours-ahead), not array order
+                if (!byT[p.t] || p.h < byT[p.t].h) byT[p.t] = { t: p.t, h: p.h, v: p.medD != null ? p.medD : p.med, lo: p.q10, hi: p.q90 };
             });
             return Object.keys(byT).map(function (k) { return byT[k]; }).sort(function (a, b) { return a.t - b.t; });
         }
@@ -1213,7 +1215,7 @@
             state.history.forEach(function (p) { histMapS[p.utc.getTime()] = p.price; });
             var modelNow = MODEL_SIZE;
             var prec = precisionSummary(precisionPoints(loadPreds(), histMapS, modelNow));
-            if (prec) items.push(["AVG ERR " + modelNow, prec.avgErr.toFixed(0) + " DKK/MWh \u00b7 n=" + prec.n, "#FF9AD5"]);
+            if (prec) items.push(["AVG ERR " + modelNow, fmtErrKwh(prec.avgErr) + " DKK/kWh \u00b7 n=" + prec.n, "#FF9AD5"]);
             document.getElementById("stats").innerHTML = items.map(function (it) {
                 return '<div class="stat-item"><div class="stat-value" style="color:' + it[2] + '">' + it[1] +
                     '</div><div class="stat-label">' + it[0] + "</div></div>";
@@ -1239,9 +1241,9 @@
             }
             var bars = precisionBars(pts);
             var bucketTxt = bars.filter(function (b) { return b.avgErr != null; })
-                .map(function (b) { return "day " + b.day + " " + b.avgErr.toFixed(0); }).join(" \u00b7 ");
-            sumEl.textContent = model + " avg " + sum.avgErr.toFixed(0) + " DKK/MWh \u00b7 n=" + sum.n +
-                (sum5 ? " \u00b7 5M avg " + sum5.avgErr.toFixed(0) + " (n=" + sum5.n + ")" : "") +
+                .map(function (b) { return "day " + b.day + " " + fmtErrKwh(b.avgErr); }).join(" \u00b7 ");
+            sumEl.textContent = model + " avg " + fmtErrKwh(sum.avgErr) + " DKK/kWh \u00b7 n=" + sum.n +
+                (sum5 ? " \u00b7 5M avg " + fmtErrKwh(sum5.avgErr) + " (n=" + sum5.n + ")" : "") +
                 (bucketTxt ? " \u00b7 " + bucketTxt : "");
             // one bar per forecast day (day 1 .. day 7 ahead), aggregating every stored prediction
             // made at that distance - a single posted hour contributes to up to 7 bars
@@ -1252,7 +1254,7 @@
             for (var yi = 0; yi <= 4; yi++) { // 5 gridlines, round labeled values 0..yMax
                 var yv = yMax * yi / 4, y = H - padB - yv / yMax * (H - padT - padB);
                 s += '<line class="grid" x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '"/>';
-                s += '<text class="axis" x="' + (padL - 8) + '" y="' + (y + 6) + '" text-anchor="end">' + (yMax % 1 ? yv.toFixed(1) : yv) + "</text>";
+                s += '<text class="axis" x="' + (padL - 8) + '" y="' + (y + 6) + '" text-anchor="end">' + fmtErrKwh(yv) + "</text>";
             }
             var plotW = W - padL - padR, slotW = plotW / K_BUCKETS.length, barW = slotW * 0.7;
             bars.forEach(function (bar, i) {
@@ -1263,11 +1265,11 @@
                 var yTop = Y(bar.avgErr), yBot = Y(0);
                 s += '<rect x="' + x.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + barW.toFixed(1) +
                     '" height="' + Math.max(1, yBot - yTop).toFixed(1) + '" fill="' + (PREC_BUCKET_COLORS[bar.bucket] || "#F5F0E1") +
-                    '"><title>day ' + bar.day + " ahead: avg " + bar.avgErr.toFixed(0) + " DKK/MWh (n=" + bar.n + ")</title></rect>";
-                s += '<text class="axis" x="' + (padL + i * slotW + slotW / 2) + '" y="' + (yTop - 6) + '" text-anchor="middle">' + bar.avgErr.toFixed(0) + "</text>";
+                    '"><title>day ' + bar.day + " ahead: avg " + fmtErrKwh(bar.avgErr) + " DKK/kWh (n=" + bar.n + ")</title></rect>";
+                s += '<text class="axis" x="' + (padL + i * slotW + slotW / 2) + '" y="' + (yTop - 6) + '" text-anchor="middle">' + fmtErrKwh(bar.avgErr) + "</text>";
             });
             s += '<line class="avg" x1="' + padL + '" y1="' + Y(sum.avgErr) + '" x2="' + (W - padR) + '" y2="' + Y(sum.avgErr) + '"/>';
-            if (sum5) s += '<line class="avg5" x1="' + padL + '" y1="' + Y(sum5.avgErr) + '" x2="' + (W - padR) + '" y2="' + Y(sum5.avgErr) + '"><title>5M avg ' + sum5.avgErr.toFixed(0) + " DKK/MWh</title></line>";
+            if (sum5) s += '<line class="avg5" x1="' + padL + '" y1="' + Y(sum5.avgErr) + '" x2="' + (W - padR) + '" y2="' + Y(sum5.avgErr) + '"><title>5M avg ' + fmtErrKwh(sum5.avgErr) + " DKK/kWh</title></line>";
             svg.innerHTML = s;
         }
 
