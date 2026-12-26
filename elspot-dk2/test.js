@@ -84,9 +84,9 @@ check("tipLines historic median line", (function () {
         && tl2.length === 5 && tl2[3][1] === "#C792EA" && tl2[4][0].indexOf("baseline") === 0;
 })());
 
-// modelCacheKey: all models are bundled in the APK — always null
+// modelCacheKey: bundled models are not cached, downloadable ones are
 check("modelCacheKey 5M bundled -> null", Core.modelCacheKey("5M") === null);
-check("modelCacheKey 28M bundled -> null", Core.modelCacheKey("28M") === null);
+check("modelCacheKey 28M parts -> cache URL", /28M\.h168\.ft1k\.onnx$/.test(Core.modelCacheKey("28M")));
 
 // weather/run cache: keys per zone, 1h freshness rule, coverage rule, localStorage roundtrip
 check("weather/run cache keys per zone", Core.weatherCacheKey("DK2") === "elspot_wx_DK2" && Core.runCacheKey("DK1") === "elspot_run_DK1");
@@ -379,7 +379,7 @@ check("fcMaeBucket 48h uses medD and bucket filter", m48 && close(m48.maePct, 5,
 check("fcMaeBucket null without actuals", Core.fcMaeBucket([{ h: 30, t: 1, med: 1, q10: 0, q90: 2 }], {}, 48) === null);
 check("fcMaeBucket null on empty", Core.fcMaeBucket([], actMap48, 48) === null);
 
-// precisionPoints / precisionSummary: % error vs posted actuals, hours-ahead tag, per-model filter
+// precisionPoints / precisionSummary: absolute error (DKK/MWh) vs posted actuals, hours-ahead tag, per-model filter
 {
     const preds = [
         { h: 0, t: 1000, med: 110, medD: 108, m: "28M" },   // actual 100 -> err 8%
@@ -391,27 +391,27 @@ check("fcMaeBucket null on empty", Core.fcMaeBucket([], actMap48, 48) === null);
     const act = { 1000: 100, 2000: 100, 3000: 100, 4000: 100 };
     const pts28 = Core.precisionPoints(preds, act, "28M");
     check("precisionPoints filters model + matured, h = h+1", pts28.length === 3 && pts28[0].h === 1 && pts28[2].h === 31);
-    check("precisionPoints errPct uses medD when present", close(pts28[0].errPct, 8, 1e-9) && close(pts28[1].errPct, 10, 1e-9) && close(pts28[2].errPct, 30, 1e-9));
+    check("precisionPoints err uses medD when present", close(pts28[0].err, 8, 1e-9) && close(pts28[1].err, 10, 1e-9) && close(pts28[2].err, 30, 1e-9));
     check("precisionPoints bucket by horizon", pts28[0].bucket === 24 && pts28[1].bucket === 24 && pts28[2].bucket === 48);
     const pts5 = Core.precisionPoints(preds, act, "5M");
-    check("precisionPoints per-model switch (5M)", pts5.length === 1 && close(pts5[0].errPct, 50, 1e-9));
+    check("precisionPoints per-model switch (5M)", pts5.length === 1 && close(pts5[0].err, 50, 1e-9));
     const sum = Core.precisionSummary(pts28);
-    check("precisionSummary avg + per-bucket", sum && sum.n === 3 && close(sum.avgPct, 16, 1e-9) && close(sum.byBucket[24], 9, 1e-9) && close(sum.byBucket[48], 30, 1e-9));
+    check("precisionSummary avg + per-bucket", sum && sum.n === 3 && close(sum.avgErr, 16, 1e-9) && close(sum.byBucket[24], 9, 1e-9) && close(sum.byBucket[48], 30, 1e-9));
     check("precisionSummary null on empty", Core.precisionSummary([]) === null);
     check("precisionPoints sorted by t", pts28[0].t < pts28[1].t && pts28[1].t < pts28[2].t);
 }
 
-// precisionYMax: p95-based y scale so one 300% outlier does not flatten the chart
+// precisionYMax: p95-based y scale so one huge outlier does not flatten the chart
 {
-    const pts = []; for (let i = 0; i < 100; i++) pts.push({ t: i, h: 1, bucket: 24, errPct: 5 });
-    pts.push({ t: 100, h: 1, bucket: 24, errPct: 300 });
-    check("precisionYMax caps a lone 300% outlier", Core.precisionYMax(pts) === 10);
-    const pts2 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, errPct: 42 }));
+    const pts = []; for (let i = 0; i < 100; i++) pts.push({ t: i, h: 1, bucket: 24, err: 5 });
+    pts.push({ t: 100, h: 1, bucket: 24, err: 300 });
+    check("precisionYMax caps a lone huge outlier", Core.precisionYMax(pts) === 10);
+    const pts2 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, err: 42 }));
     check("precisionYMax scales to real data", Core.precisionYMax(pts2) === 50);
     check("precisionYMax empty -> floor 10", Core.precisionYMax([]) === 10);
-    const pts3 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, errPct: 230 }));
+    const pts3 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, err: 230 }));
     check("precisionYMax nice ceiling for large values", Core.precisionYMax(pts3) === 250);
-    const pts4 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, errPct: 12 }));
+    const pts4 = Array.from({ length: 20 }, (_, i) => ({ t: i, h: 1, bucket: 24, err: 12 }));
     check("precisionYMax nice ceiling mid-range", Core.precisionYMax(pts4) === 20);
     check("precisionYMax 2x headroom when zoomed", Core.precisionYMax(pts4, 2) === 25 && Core.precisionYMax(pts2, 2) === 100);
 }
@@ -517,8 +517,8 @@ check("K_BUCKETS 24..168", Array.isArray(Core.K_BUCKETS) && Core.K_BUCKETS.join(
             for (let h = 0; h < 168; h++) {
                 const t = origin + (h + 1) * HOUR;
                 const dayAhead = Math.floor(h / 24) + 1;
-                const base = 5 + (dayAhead - 1) * 6 + (m === "5M" ? 8 : 0); // far days worse, 5M worse
-                const pred = hist[t] != null ? hist[t] * (1 + (base / 100) * (rnd(h * 31 + d * 1000 + mi * 7) - 0.3)) : 0;
+                const base = 100 + (dayAhead - 1) * 150 + (m === "5M" ? 120 : 0); // absolute DKK/MWh; far days worse, 5M worse
+                const pred = hist[t] != null ? hist[t] + base * (rnd(h * 31 + d * 1000 + mi * 7) - 0.3) * 2 : 0;
                 store.push({ h, t, med: pred, q10: 0, q90: 0, medD: pred, m });
             }
         });
@@ -529,12 +529,12 @@ check("K_BUCKETS 24..168", Array.isArray(Core.K_BUCKETS) && Core.K_BUCKETS.join(
     const pts = Core.precisionPoints(store, hist, "28M");
     const bars = Core.precisionBars(pts);
     check("sim: all 7 day-bars present", bars.length === 7 && bars.every(b => b.n > 0));
-    check("sim: error grows with horizon", bars[0].avgPct < bars[3].avgPct && bars[3].avgPct < bars[6].avgPct);
+    check("sim: error grows with horizon", bars[0].avgErr < bars[3].avgErr && bars[3].avgErr < bars[6].avgErr);
     check("sim: day-7 bar survives late runs (no eviction)", bars[6].n > 50);
     const m28 = store.filter(p => p.m === "28M").length, m5 = store.filter(p => p.m === "5M").length;
     check("sim: 5M baseline does not clobber 28M entries", m28 > 100 && m5 > 100);
     const bars5 = Core.precisionBars(Core.precisionPoints(store, hist, "5M"));
-    check("sim: 5M worse than 28M at every day", bars5.every((b, i) => b.avgPct == null || bars[i].avgPct == null || b.avgPct >= bars[i].avgPct - 1e-9));
+    check("sim: 5M worse than 28M at every day", bars5.every((b, i) => b.avgErr == null || bars[i].avgErr == null || b.avgErr >= bars[i].avgErr - 1e-9));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
